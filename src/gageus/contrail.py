@@ -48,13 +48,14 @@ def fetch_to_dss(
     output: Union[str, HecDss.Open],
     sensor_class: int,
     sdate: Union[str, datetime, HecTime],
+    *,
+    edate: Optional[Union[str, datetime, HecTime]] = None,
     site_id: Optional[str] = None,
     or_site_id: Optional[str] = None,
-    edate: Optional[Union[str, datetime, HecTime]] = None,
+    timezone: str = "UTC",
     apart: str = "",
     bpart: str = "",
     dpart: str = "",
-    timezone: str = "UTC",
     data_tag: str = __response_data_tag,
     error_tag: str = __response_error_tag,
 ) -> None:
@@ -152,9 +153,10 @@ def fetch_to_dss(
 def fetch_timeseries(
     sensor_class: int,
     sdate: Union[str, datetime, HecTime],
+    *,
+    edate: Optional[Union[str, datetime, HecTime]] = None,
     site_id: Optional[str] = None,
     or_site_id: Optional[str] = None,
-    edate: Optional[Union[str, datetime, HecTime]] = None,
     timezone: str = "UTC",
     data_tag: str = __response_data_tag,
     error_tag: str = __response_error_tag,
@@ -251,6 +253,7 @@ def fetch_timeseries(
 
 def get_sensor_id(
     sensor_class: int,
+    *,
     site_id: Optional[str] = None,
     or_site_id: Optional[str] = None,
     timeout: float = 30.0,
@@ -292,6 +295,7 @@ def get_sensor_id(
 
 
 def get_sensor_metadata(
+    *,
     site_id: Optional[str] = None,
     or_site_id: Optional[str] = None,
     sensor_class: Optional[int] = None,
@@ -334,6 +338,7 @@ def get_sensor_metadata(
 
 
 def get_site_metadata(
+    *,
     site_id: Optional[str] = None,
     or_site_id: Optional[str] = None,
     timeout: float = 30.0,
@@ -440,9 +445,10 @@ def _build_contrail_url(
     sensor_class: int,
     sdate: HecTime,
     edate: HecTime,
-    timezone: str,
+    *,
     site_id: Optional[str] = None,
     or_site_id: Optional[str] = None,
+    timezone: str = "UTC",
 ) -> str:
     site_param = _site_filter(site_id, or_site_id, required=True)
     sdate_string = sdate.datetime().strftime(__url_date_format)
