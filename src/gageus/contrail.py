@@ -256,42 +256,56 @@ def get_sensor_id(
     *,
     site_id: Optional[str] = None,
     or_site_id: Optional[str] = None,
+    or_id: bool = True,
     timeout: float = 30.0,
 ) -> str:
-    site_param = _site_filter(site_id, or_site_id, required=True)
-    params = {
-        "method": "GetSensorData",
-        "class": sensor_class,
-        "system_key": CONTRAIL_SYSTEM_KEY,
-        "concise": "false",
-    }
-    params.update(site_param)
-    url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
+    """Look up the sensor id for a given site / sensor class.
 
-    req = urllib.request.Request(url, None, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as res:
-            xml_content = res.read()
-    except (urllib.error.URLError, OSError) as exc:
-        raise ContrailServerException(
-            "Error retrieving or_sensor_id", [str(exc)]
-        ) from exc
+    Parameters
+    ----------
+        sensor_class: integer
+            Sensor class to look up (e.g. 10 for rain increment).
 
-    try:
-        root = etree.fromstring(xml_content)
-    except etree.ParseError as exc:
-        raise ContrailServerException(
-            "Invalid XML from sensor lookup", [str(exc)]
-        ) from exc
+        site_id, or_site_id: optional
+            Provide exactly one to identify the site.
 
-    for sen_id in root.iter("or_sensor_id"):
-        if sen_id.text:
-            return sen_id.text
+        or_id: bool
+            If True (default), return the OneRain sensor id
+            (``or_sensor_id``). If False, return the local sensor id
+            (``sensor_id``).
 
-    raise ContrailServerException(
-        "No sensor id found for site/class",
-        ["%s, class=%s" % (site_param, sensor_class)],
+        timeout: float
+            HTTP timeout in seconds.
+
+    Raises
+    ------
+        ContrailServerException
+            If no sensor metadata matches, or the requested id field is
+            absent from the response.
+    """
+    _site_filter(site_id, or_site_id, required=True)
+
+    metadata = get_sensor_metadata(
+        site_id=site_id,
+        or_site_id=or_site_id,
+        sensor_class=sensor_class,
+        timeout=timeout,
     )
+
+    if not metadata:
+        raise ContrailServerException(
+            "No sensor metadata found",
+            ["site_id=%s, or_site_id=%s, class=%s" % (site_id, or_site_id, sensor_class)],
+        )
+
+    field = "or_sensor_id" if or_id else "sensor_id"
+    value = metadata[0].get(field)
+    if not value:
+        raise ContrailServerException(
+            "No %s in sensor metadata" % field,
+            [str(metadata[0])],
+        )
+    return value
 
 
 def get_sensor_metadata(
