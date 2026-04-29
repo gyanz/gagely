@@ -51,7 +51,7 @@ from gageus.contrail import fetch_to_dss, set_systemkey
 set_systemkey("YOUR_CONTRAIL_SYSTEM_KEY")
 fetch_to_dss(
     output="rainfall.dss",
-    site_id=200,
+    or_site_id=200,
     sensor_class=10,
     sdate="2000-01-01",
 )

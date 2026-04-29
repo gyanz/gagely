@@ -46,9 +46,10 @@ UNDEFINED = -9999.0
 
 def fetch_to_dss(
     output: Union[str, HecDss.Open],
-    site_id: str,
     sensor_class: int,
     sdate: Union[str, datetime, HecTime],
+    site_id: Optional[str] = None,
+    or_site_id: Optional[str] = None,
     edate: Optional[Union[str, datetime, HecTime]] = None,
     apart: str = "",
     bpart: str = "",
@@ -64,14 +65,17 @@ def fetch_to_dss(
         output: string or HecDss.Open object
             destination dss file path or object
 
-        site_id: string
-            OneRain site id of gage
-
         sensor_class: integer
             integer value representing type of sensor such as rainfall, stage, flow, soil moisture, etc.
 
         sdate: string, datetime, or HecTime
             start date of the data
+
+        site_id: string, optional
+            local site id of gage. Provide this OR ``or_site_id``, not both.
+
+        or_site_id: string, optional
+            OneRain site id of gage. Provide this OR ``site_id``, not both.
 
         edate: string, datetime, or HecTime, optional
             end date of the data; defaults to today
@@ -93,13 +97,18 @@ def fetch_to_dss(
     -----
         >>> from pydsstools.utils import set_systemkey, fetch_to_dss
         >>> set_systemkey('Valid System Key obtained from OneRain')
-        >>> fetch_to_dss(output='dss_out.dss',site_id=200,sensor_class=10,sdate='2000-01-01')
+        >>> fetch_to_dss(output='dss_out.dss',or_site_id=200,sensor_class=10,sdate='2000-01-01')
 
     """
 
+    _site_filter(site_id, or_site_id, required=True)
+
     cpart = " ".join(CONTRAIL_SENSOR_CLASSES[sensor_class].split()[0:-1])
     epart = "IR-MONTH"
-    fpart = "OneRain Site ID %s" % (site_id)
+    if or_site_id is not None:
+        fpart = "OneRain Site ID %s" % or_site_id
+    else:
+        fpart = "Site ID %s" % site_id
     pathname = "/%s/%s/%s/%s/%s/%s/" % (apart, bpart, cpart, dpart, epart, fpart)
 
     unit = CONTRAIL_SENSOR_CLASSES[sensor_class].split()[-1][1:-1]
@@ -108,9 +117,10 @@ def fetch_to_dss(
         data_type = "PER-CUM"
 
     times, values = fetch_timeseries(
-        site_id=site_id,
         sensor_class=sensor_class,
         sdate=sdate,
+        site_id=site_id,
+        or_site_id=or_site_id,
         edate=edate,
         timezone=timezone,
         data_tag=data_tag,
@@ -140,9 +150,10 @@ def fetch_to_dss(
 
 
 def fetch_timeseries(
-    site_id: str,
     sensor_class: int,
     sdate: Union[str, datetime, HecTime],
+    site_id: Optional[str] = None,
+    or_site_id: Optional[str] = None,
     edate: Optional[Union[str, datetime, HecTime]] = None,
     timezone: str = "UTC",
     data_tag: str = __response_data_tag,
@@ -151,14 +162,17 @@ def fetch_timeseries(
     """
     Parameter
     ---------
-        site_id: string
-            OneRain site id of gage
-
         sensor_class: integer
             integer value representing type of sensor such as rainfall, stage, flow, soil moisture, etc.
 
         sdate: string, datetime, or HecTime
             start date of the data
+
+        site_id: string, optional
+            local site id of gage. Provide this OR ``or_site_id``, not both.
+
+        or_site_id: string, optional
+            OneRain site id of gage. Provide this OR ``site_id``, not both.
 
         edate: string, datetime, or HecTime, optional
             end date of the data; defaults to now
@@ -186,7 +200,14 @@ def fetch_timeseries(
     sdate_ht = HecTime(sdate)
     edate_ht = HecTime(edate if edate is not None else datetime.now())
 
-    url = _build_contrail_url(site_id, sensor_class, sdate_ht, edate_ht, timezone)
+    url = _build_contrail_url(
+        sensor_class=sensor_class,
+        sdate=sdate_ht,
+        edate=edate_ht,
+        timezone=timezone,
+        site_id=site_id,
+        or_site_id=or_site_id,
+    )
     logging.info(f"contrail url = {url}")
     xml_content = _fetch_contrail_bytes(url)
 
@@ -229,18 +250,20 @@ def fetch_timeseries(
     return times, values
 
 def get_sensor_id(
-    site_id: str,
     sensor_class: int,
+    site_id: Optional[str] = None,
+    or_site_id: Optional[str] = None,
     timeout: float = 30.0,
 ) -> str:
-    params = urlencode({
+    site_param = _site_filter(site_id, or_site_id, required=True)
+    params = {
         "method": "GetSensorData",
-        "or_site_id": site_id,
         "class": sensor_class,
         "system_key": CONTRAIL_SYSTEM_KEY,
         "concise": "false",
-    })
-    url = "%s/DataAPI?%s" % (CONTRAIL_URL, params)
+    }
+    params.update(site_param)
+    url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
 
     req = urllib.request.Request(url, None, headers=headers)
     try:
@@ -264,51 +287,85 @@ def get_sensor_id(
 
     raise ContrailServerException(
         "No sensor id found for site/class",
-        ["or_site_id=%s, class=%s" % (site_id, sensor_class)],
+        ["%s, class=%s" % (site_param, sensor_class)],
     )
 
 
 def get_sensor_metadata(
-    site_id: str,
-    sensor_class: int,
+    site_id: Optional[str] = None,
+    or_site_id: Optional[str] = None,
+    sensor_class: Optional[int] = None,
     timeout: float = 30.0,
-) -> Dict[str, Any]:
+) -> List[Dict[str, Optional[str]]]:
     """Call Contrail GetSensorMetaData and return the parsed response.
+
+    Parameters
+    ----------
+        site_id: optional
+            Local site id to filter on. Provide this OR ``or_site_id``, not both.
+
+        or_site_id: optional
+            OneRain site id to filter on. Provide this OR ``site_id``, not both.
+
+        sensor_class: optional
+            Sensor class to filter on. Omit to query across all classes.
+
+        If all of ``site_id``, ``or_site_id``, and ``sensor_class`` are None,
+        returns metadata for every sensor accessible under the configured
+        URL/system key.
 
     Returns
     -------
-        dict with key "rows" containing a list of dicts (one per <row> in
-        the XML response). Each row dict maps child-element tag → text.
-        Rows with only text content (no child elements) are returned as
-        {"_text": <text>} so the caller can decide how to split them.
+        list of dicts, one per <row> in the XML response. Each row dict
+        maps child-element tag → text. Rows with only text content (no
+        child elements) are returned as {"_text": <text>} so the caller
+        can decide how to split them.
     """
+    extra_params: Dict[str, Any] = dict(_site_filter(site_id, or_site_id))
+    if sensor_class is not None:
+        extra_params["class"] = sensor_class
+
     xml_content = _call_contrail_api(
         "GetSensorMetaData",
-        {"or_site_id": site_id, "class": sensor_class},
+        extra_params,
         timeout=timeout,
     )
-    return {"rows": _parse_metadata_rows(xml_content, "GetSensorMetaData")}
+    return _parse_metadata_rows(xml_content, "GetSensorMetaData")
 
 
 def get_site_metadata(
-    site_id: str,
+    site_id: Optional[str] = None,
+    or_site_id: Optional[str] = None,
     timeout: float = 30.0,
-) -> Dict[str, Any]:
+) -> List[Dict[str, Optional[str]]]:
     """Call Contrail GetSiteMetaData and return the parsed response.
+
+    Parameters
+    ----------
+        site_id: optional
+            Local site id to filter on. Provide this OR ``or_site_id``, not both.
+
+        or_site_id: optional
+            OneRain site id to filter on. Provide this OR ``site_id``, not both.
+
+        If both are None, returns metadata for every site accessible
+        under the configured URL/system key.
 
     Returns
     -------
-        dict with key "rows" containing a list of dicts (one per <row> in
-        the XML response). Each row dict maps child-element tag → text.
-        Rows with only text content (no child elements) are returned as
-        {"_text": <text>} so the caller can decide how to split them.
+        list of dicts, one per <row> in the XML response. Each row dict
+        maps child-element tag → text. Rows with only text content (no
+        child elements) are returned as {"_text": <text>} so the caller
+        can decide how to split them.
     """
+    extra_params: Dict[str, Any] = dict(_site_filter(site_id, or_site_id))
+
     xml_content = _call_contrail_api(
         "GetSiteMetaData",
-        {"or_site_id": site_id},
+        extra_params,
         timeout=timeout,
     )
-    return {"rows": _parse_metadata_rows(xml_content, "GetSiteMetaData")}
+    return _parse_metadata_rows(xml_content, "GetSiteMetaData")
 
 
 def _call_contrail_api(
@@ -319,6 +376,7 @@ def _call_contrail_api(
     params = {"method": method, "system_key": CONTRAIL_SYSTEM_KEY}
     params.update(extra_params)
     url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
+    logging.info(f"metadata url = {url}")
     req = urllib.request.Request(url, None, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as res:
@@ -379,30 +437,36 @@ class ContrailServerException(Exception):
         return "\n".join(self.msg)
 
 def _build_contrail_url(
-    site_id: str,
     sensor_class: int,
     sdate: HecTime,
     edate: HecTime,
     timezone: str,
+    site_id: Optional[str] = None,
+    or_site_id: Optional[str] = None,
 ) -> str:
+    site_param = _site_filter(site_id, or_site_id, required=True)
     sdate_string = sdate.datetime().strftime(__url_date_format)
     edate_string = edate.datetime().strftime(__url_date_format)
-    sensor_id = get_sensor_id(site_id, sensor_class)
+    sensor_id = get_sensor_id(
+        sensor_class=sensor_class,
+        site_id=site_id,
+        or_site_id=or_site_id,
+    )
 
-    params = urlencode({
+    params = {
         "method": "GetSensorData",
-        "or_site_id": site_id,
         "or_sensor_id": sensor_id,
         "data_start": sdate_string,
         "data_end": edate_string,
         "tz": timezone,
         "system_key": CONTRAIL_SYSTEM_KEY,
         "concise": "true",
-    })
-    url = "%s/DataAPI?%s" % (CONTRAIL_URL, params)
+    }
+    params.update(site_param)
+    url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
     logging.debug(
-        "site id=%s, sensor id=%s, start date=%r, end date=%r, timezone=%s",
-        site_id, sensor_id, sdate, edate, timezone,
+        "site filter=%r, sensor id=%s, start date=%r, end date=%r, timezone=%s",
+        site_param, sensor_id, sdate, edate, timezone,
     )
     return url
 
@@ -416,3 +480,23 @@ def _fetch_contrail_bytes(url: str, timeout: float = 30.0) -> bytes:
         raise ContrailServerException(
             "Contrail HTTP request failed", [str(exc)]
         ) from exc
+
+
+def _site_filter(
+    site_id: Optional[str],
+    or_site_id: Optional[str],
+    required: bool = False,
+) -> Dict[str, str]:
+    """Return the API param dict for whichever site identifier was supplied.
+
+    Raises ValueError if both are provided, or if ``required`` and neither is.
+    """
+    if site_id is not None and or_site_id is not None:
+        raise ValueError("Provide site_id or or_site_id, not both")
+    if site_id is not None:
+        return {"site_id": site_id}
+    if or_site_id is not None:
+        return {"or_site_id": or_site_id}
+    if required:
+        raise ValueError("site_id or or_site_id is required")
+    return {}
