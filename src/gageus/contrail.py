@@ -1,14 +1,15 @@
 import logging
 import sys
+from contextlib import nullcontext
 from datetime import datetime
-from typing import List, Optional, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 import urllib.request
 import urllib.error
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 import xml.etree.ElementTree as etree
 from pydsstools.heclib.dss import HecDss
-from pydsstools.core import TimeSeriesContainer, HecTime
+from pydsstools.core import HecTime
 
 __all__ = ["fetch_to_dss", "fetch_timeseries"]
 
@@ -96,15 +97,6 @@ def fetch_to_dss(
 
     """
 
-    close_dss = False
-    if isinstance(output, HecDss.Open):
-        fidout = output
-    else:
-        if not output[-4::].lower() != ".dss":
-            output = output + ".dss"
-        fidout = HecDss.Open(output)
-        close_dss = True
-
     cpart = " ".join(CONTRAIL_SENSOR_CLASSES[sensor_class].split()[0:-1])
     epart = "IR-MONTH"
     fpart = "OneRain Site ID %s" % (site_id)
@@ -115,33 +107,36 @@ def fetch_to_dss(
     if sensor_class == 11:
         data_type = "PER-CUM"
 
-    try:
-        fidout.deletePathname(pathname)
-        tsc = TimeSeriesContainer()
-        tsc.pathname = pathname
-        tsc.type = data_type
-        tsc.units = unit
-        tsc.interval = -1
-        time_values = fetch_timeseries(
-            site_id=site_id,
-            sensor_class=sensor_class,
-            sdate=sdate,
-            edate=edate,
-            timezone=timezone,
-            data_tag=data_tag,
-            error_tag=error_tag,
+    times, values = fetch_timeseries(
+        site_id=site_id,
+        sensor_class=sensor_class,
+        sdate=sdate,
+        edate=edate,
+        timezone=timezone,
+        data_tag=data_tag,
+        error_tag=error_tag,
+    )
+    if not times:
+        logging.warning("Empty data retrieved from Contrail")
+        return
+
+    if isinstance(output, HecDss.Open):
+        ctx = nullcontext(output)
+    else:
+        if not output.lower().endswith(".dss"):
+            output = output + ".dss"
+        ctx = HecDss.Open(output, mode="rw")
+
+    with ctx as fidout:
+        fidout.del_path(pathname)
+        fidout.put_ts(
+            pathname,
+            values=values,
+            times=times,
+            data_units=unit,
+            data_type=data_type,
+            tzid=timezone,
         )
-        if not time_values[0]:
-            logging.warn("Empty data retrieved from Contrail")
-            return
-        times = [HecTime(x).python_datetime for x in time_values[0]]
-        tsc.times = times
-        tsc.values = time_values[1]
-        tsc.numberValues = len(tsc.times)
-        fidout.put_ts(tsc)
-    finally:
-        if close_dss:
-            fidout.close()
 
 
 def fetch_timeseries(
@@ -192,6 +187,7 @@ def fetch_timeseries(
     edate_ht = HecTime(edate if edate is not None else datetime.now())
 
     url = _build_contrail_url(site_id, sensor_class, sdate_ht, edate_ht, timezone)
+    logging.info(f"contrail url = {url}")
     xml_content = _fetch_contrail_bytes(url)
 
     try:
@@ -205,12 +201,20 @@ def fetch_timeseries(
     if errors:
         raise ContrailServerException("Error with Contrail Data Retrieval", errors)
 
+    # OneRain API row format (comma-separated, observed):
+    #   fields[0]  station / gage / location ID          e.g. "52"
+    #   fields[1]  sensor / parameter ID                 e.g. "5"
+    #   fields[2]  API report / generation time          e.g. "2026-03-29 23:13:46"
+    #   fields[3]  observation timestamp                 e.g. "2026-01-02 00:19:56"
+    #   fields[4]  measured value                        e.g. "0.00000000"
+    #   fields[5]  secondary / adjusted / accumulated    e.g. "0.00000000"
+    #   fields[6]  status / quality code                 e.g. "AN"
     times: List[datetime] = []
     values: List[float] = []
     for row in root.iter(data_tag):
         fields = row.text.strip().split(",")
         try:
-            date_time = datetime.strptime(fields[2], __url_date_format)
+            date_time = datetime.strptime(fields[3], __url_date_format)
         except (IndexError, ValueError):
             logging.debug("Skipping malformed row: %r", row.text)
             continue
@@ -225,13 +229,13 @@ def fetch_timeseries(
     return times, values
 
 def get_sensor_id(
-    or_site_id: str,
+    site_id: str,
     sensor_class: int,
     timeout: float = 30.0,
 ) -> str:
     params = urlencode({
         "method": "GetSensorData",
-        "or_site_id": or_site_id,
+        "or_site_id": site_id,
         "class": sensor_class,
         "system_key": CONTRAIL_SYSTEM_KEY,
         "concise": "false",
@@ -260,8 +264,97 @@ def get_sensor_id(
 
     raise ContrailServerException(
         "No sensor id found for site/class",
-        ["or_site_id=%s, class=%s" % (or_site_id, sensor_class)],
+        ["or_site_id=%s, class=%s" % (site_id, sensor_class)],
     )
+
+
+def get_sensor_metadata(
+    site_id: str,
+    sensor_class: int,
+    timeout: float = 30.0,
+) -> Dict[str, Any]:
+    """Call Contrail GetSensorMetaData and return the parsed response.
+
+    Returns
+    -------
+        dict with key "rows" containing a list of dicts (one per <row> in
+        the XML response). Each row dict maps child-element tag → text.
+        Rows with only text content (no child elements) are returned as
+        {"_text": <text>} so the caller can decide how to split them.
+    """
+    xml_content = _call_contrail_api(
+        "GetSensorMetaData",
+        {"or_site_id": site_id, "class": sensor_class},
+        timeout=timeout,
+    )
+    return {"rows": _parse_metadata_rows(xml_content, "GetSensorMetaData")}
+
+
+def get_site_metadata(
+    site_id: str,
+    timeout: float = 30.0,
+) -> Dict[str, Any]:
+    """Call Contrail GetSiteMetaData and return the parsed response.
+
+    Returns
+    -------
+        dict with key "rows" containing a list of dicts (one per <row> in
+        the XML response). Each row dict maps child-element tag → text.
+        Rows with only text content (no child elements) are returned as
+        {"_text": <text>} so the caller can decide how to split them.
+    """
+    xml_content = _call_contrail_api(
+        "GetSiteMetaData",
+        {"or_site_id": site_id},
+        timeout=timeout,
+    )
+    return {"rows": _parse_metadata_rows(xml_content, "GetSiteMetaData")}
+
+
+def _call_contrail_api(
+    method: str,
+    extra_params: Mapping[str, Any],
+    timeout: float = 30.0,
+) -> bytes:
+    params = {"method": method, "system_key": CONTRAIL_SYSTEM_KEY}
+    params.update(extra_params)
+    url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
+    req = urllib.request.Request(url, None, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            return res.read()
+    except (urllib.error.URLError, OSError) as exc:
+        raise ContrailServerException(
+            "Error calling Contrail method %s" % method, [str(exc)]
+        ) from exc
+
+
+def _parse_metadata_rows(
+    xml_content: bytes,
+    method: str,
+) -> List[Dict[str, Optional[str]]]:
+    try:
+        root = etree.fromstring(xml_content)
+    except etree.ParseError as exc:
+        raise ContrailServerException(
+            "Invalid XML from Contrail method %s" % method, [str(exc)]
+        ) from exc
+
+    errors = [err.text for err in root.iter(__response_error_tag) if err.text]
+    if errors:
+        raise ContrailServerException(
+            "Error from Contrail method %s" % method, errors
+        )
+
+    rows: List[Dict[str, Optional[str]]] = []
+    for row in root.iter(__response_data_tag):
+        children = list(row)
+        if children:
+            rows.append({child.tag: child.text for child in children})
+        elif row.text:
+            rows.append({"_text": row.text.strip()})
+    return rows
+
 
 def set_systemkey(key):
     global CONTRAIL_SYSTEM_KEY
