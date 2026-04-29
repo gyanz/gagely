@@ -327,10 +327,11 @@ def get_sensor_metadata(
 
         sensor_class: optional
             Sensor class to filter on. Omit to query across all classes.
+            If ``sensor_class`` is provided, exactly one of ``site_id`` or
+            ``or_site_id`` must also be provided.
 
-        If all of ``site_id``, ``or_site_id``, and ``sensor_class`` are None,
-        returns metadata for every sensor accessible under the configured
-        URL/system key.
+        If all three are None, returns metadata for every sensor accessible
+        under the configured URL/system key.
 
     Returns
     -------
@@ -339,7 +340,9 @@ def get_sensor_metadata(
         child elements) are returned as {"_text": <text>} so the caller
         can decide how to split them.
     """
-    extra_params: Dict[str, Any] = dict(_site_filter(site_id, or_site_id))
+    extra_params: Dict[str, Any] = dict(
+        _site_filter(site_id, or_site_id, required=sensor_class is not None)
+    )
     if sensor_class is not None:
         extra_params["class"] = sensor_class
 
@@ -385,6 +388,21 @@ def get_site_metadata(
         timeout=timeout,
     )
     return _parse_metadata_rows(xml_content, "GetSiteMetaData")
+
+
+def configure_contrail(url="",system_key=""):
+    global CONTRAIL_URL
+    global CONTRAIL_SYSTEM_KEY
+    CONTRAIL_URL = url 
+    CONTRAIL_SYSTEM_KEY = system_key
+
+class ContrailServerException(Exception):
+    def __init__(self, value, msg):
+        self.value = value
+        self.msg = msg
+
+    def __str__(self):
+        return "\n".join(self.msg)
 
 
 def _call_contrail_api(
@@ -433,28 +451,6 @@ def _parse_metadata_rows(
     return rows
 
 
-def set_systemkey(key):
-    global CONTRAIL_SYSTEM_KEY
-    CONTRAIL_SYSTEM_KEY = key
-
-def set_url(url):
-    global CONTRAIL_URL
-    CONTRAIL_URL = url 
-
-def configure_contrail(url="",system_key=""):
-    global CONTRAIL_URL
-    global CONTRAIL_SYSTEM_KEY
-    CONTRAIL_URL = url 
-    CONTRAIL_SYSTEM_KEY = system_key
-
-class ContrailServerException(Exception):
-    def __init__(self, value, msg):
-        self.value = value
-        self.msg = msg
-
-    def __str__(self):
-        return "\n".join(self.msg)
-
 def _build_contrail_url(
     sensor_class: int,
     sdate: HecTime,
@@ -464,18 +460,43 @@ def _build_contrail_url(
     or_site_id: Optional[str] = None,
     timezone: str = "UTC",
 ) -> str:
+    """Build a Contrail GetSensorData URL for the given site/class/window.
+
+    Optimization opportunity (not yet implemented)
+    ----------------------------------------------
+        OneRain's ``GetSensorData`` accepts two equivalent identification
+        forms:
+
+            - ``site_id`` + ``class``      (local ids; no extra lookup)
+            - ``or_site_id`` + ``or_sensor_id``  (OneRain ids; requires
+              an extra ``GetSensorMetaData`` round-trip to resolve
+              ``or_sensor_id`` from ``class``)
+
+        When the caller supplied ``site_id``, we can construct the URL
+        with ``site_id=<site_id>&class=<sensor_class>`` directly and skip
+        the metadata lookup entirely (1 HTTP call instead of 2). The
+        resolution path is only required when the caller supplied
+        ``or_site_id`` (since the API expects ``or_sensor_id`` rather
+        than ``class`` in the OneRain-id form).
+
+        Current implementation always resolves ``or_sensor_id`` via
+        ``get_sensor_id`` regardless of which site identifier was
+        supplied — see the implementation plan in chat for the proposed
+        branch.
+    """
     site_param = _site_filter(site_id, or_site_id, required=True)
     sdate_string = sdate.datetime().strftime(__url_date_format)
     edate_string = edate.datetime().strftime(__url_date_format)
-    sensor_id = get_sensor_id(
-        sensor_class=sensor_class,
-        site_id=site_id,
-        or_site_id=or_site_id,
+    or_sensor_id = get_sensor_id(
+           sensor_class=sensor_class,
+           site_id=site_id,
+           or_site_id=or_site_id,
+           or_id=True
     )
 
     params = {
         "method": "GetSensorData",
-        "or_sensor_id": sensor_id,
+        "or_sensor_id": or_sensor_id,
         "data_start": sdate_string,
         "data_end": edate_string,
         "tz": timezone,
@@ -486,7 +507,7 @@ def _build_contrail_url(
     url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
     logging.debug(
         "site filter=%r, sensor id=%s, start date=%r, end date=%r, timezone=%s",
-        site_param, sensor_id, sdate, edate, timezone,
+        site_param, or_sensor_id, sdate, edate, timezone,
     )
     return url
 
