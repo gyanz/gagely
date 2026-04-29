@@ -462,52 +462,50 @@ def _build_contrail_url(
 ) -> str:
     """Build a Contrail GetSensorData URL for the given site/class/window.
 
-    Optimization opportunity (not yet implemented)
-    ----------------------------------------------
-        OneRain's ``GetSensorData`` accepts two equivalent identification
-        forms:
+    Two equivalent identification forms
+    -----------------------------------
+        OneRain's ``GetSensorData`` accepts:
 
             - ``site_id`` + ``class``      (local ids; no extra lookup)
             - ``or_site_id`` + ``or_sensor_id``  (OneRain ids; requires
               an extra ``GetSensorMetaData`` round-trip to resolve
               ``or_sensor_id`` from ``class``)
 
-        When the caller supplied ``site_id``, we can construct the URL
-        with ``site_id=<site_id>&class=<sensor_class>`` directly and skip
-        the metadata lookup entirely (1 HTTP call instead of 2). The
-        resolution path is only required when the caller supplied
-        ``or_site_id`` (since the API expects ``or_sensor_id`` rather
-        than ``class`` in the OneRain-id form).
-
-        Current implementation always resolves ``or_sensor_id`` via
-        ``get_sensor_id`` regardless of which site identifier was
-        supplied — see the implementation plan in chat for the proposed
-        branch.
+        When the caller supplies ``site_id``, this function builds the
+        URL with ``site_id=<site_id>&class=<sensor_class>`` directly,
+        skipping the metadata lookup (1 HTTP call instead of 2). The
+        resolution path is only taken when the caller supplies
+        ``or_site_id``, because the API expects ``or_sensor_id`` rather
+        than ``class`` in the OneRain-id form.
     """
-    site_param = _site_filter(site_id, or_site_id, required=True)
+    _site_filter(site_id, or_site_id, required=True)
     sdate_string = sdate.datetime().strftime(__url_date_format)
     edate_string = edate.datetime().strftime(__url_date_format)
-    or_sensor_id = get_sensor_id(
-           sensor_class=sensor_class,
-           site_id=site_id,
-           or_site_id=or_site_id,
-           or_id=True
-    )
 
-    params = {
+    params: Dict[str, Any] = {
         "method": "GetSensorData",
-        "or_sensor_id": or_sensor_id,
         "data_start": sdate_string,
         "data_end": edate_string,
         "tz": timezone,
         "system_key": CONTRAIL_SYSTEM_KEY,
         "concise": "true",
     }
-    params.update(site_param)
+
+    if site_id is not None:
+        params["site_id"] = site_id
+        params["class"] = sensor_class
+    else:
+        params["or_site_id"] = or_site_id
+        params["or_sensor_id"] = get_sensor_id(
+            sensor_class=sensor_class,
+            or_site_id=or_site_id,
+            or_id=True,
+        )
+
     url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
     logging.debug(
-        "site filter=%r, sensor id=%s, start date=%r, end date=%r, timezone=%s",
-        site_param, or_sensor_id, sdate, edate, timezone,
+        "site_id=%s, or_site_id=%s, class=%s, start=%r, end=%r, tz=%s",
+        site_id, or_site_id, sensor_class, sdate, edate, timezone,
     )
     return url
 
