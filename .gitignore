@@ -1,0 +1,50 @@
+# Allow only known root-level entries; everything else is blocked.
+# This prevents accidental commits of docs, scratch files, data exports, etc.
+/*
+!/src
+!/tests
+!/docs
+!/tools
+!/.gitignore
+!/pyproject.toml
+!/README.md
+!/LICENSE
+!/NOTICE
+!/CREDITS
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Test and type-check caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments and local env files
+.venv/
+venv/
+env/
+.env
+
+# Generated project files
+*.dss
+src/gageus/_version.py
+
+# Local/editor state
+.claude/
+.qodo/
+.vscode/
+.idea/
+*.code-workspace
+
+# OS files
+Thumbs.db
+.DS_Store
