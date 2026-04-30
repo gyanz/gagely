@@ -205,24 +205,41 @@ def fetch_timeseries(
             On sensor lookup failure, HTTP/transport error, malformed XML,
             or a server-reported error in the response.
 
+    Notes
+    -----
+        Row format varies by site ID form used in the request:
+
+        ``or_site_id`` + ``or_sensor_id`` (7 fields)::
+
+            [0] or_site_id   [1] or_sensor_id   [2] report_time
+            [3] obs_time     [4] value          [5] secondary    [6] status
+
+        ``site_id`` + ``sensor_id`` (11 fields, 3 local-ID columns prepended)::
+
+            [0] site_id      [1] sensor_id      [2] or_site_id   [3] or_sensor_id
+            [4] sensor_class [5] report_time    [6] obs_time     [7] value        [8] secondary    [9] status    [10] unit
+
     """
     sdate_ht = HecTime(sdate) if sdate is not None else None
     edate_ht = HecTime(edate) if sdate is not None and edate is not None else None
 
+    _site_filter(site_id, or_site_id, required=True)
+    sensor_id=get_sensor_id(
+        sensor_class=sensor_class,
+        site_id=site_id,
+        or_site_id=or_site_id,
+        or_id=or_site_id is not None,
+    )
+    logging.info(f"sensor_id={sensor_id} for sensor_class={sensor_class}")
     url = _build_sensor_data_url(
-        or_sensor_id=get_sensor_id(
-            sensor_class=sensor_class,
-            site_id=site_id,
-            or_site_id=or_site_id,
-            or_id=True,
-        ),
+        sensor_id=sensor_id,
         site_id=site_id,
         or_site_id=or_site_id,
         sdate=sdate_ht,
         edate=edate_ht,
         timezone=timezone,
     )
-    logging.info(f"contrail url = {url}")
+
     xml_content = _fetch_contrail_bytes(url)
 
     try:
@@ -236,25 +253,18 @@ def fetch_timeseries(
     if errors:
         raise ContrailServerException("Error with Contrail Data Retrieval", errors)
 
-    # OneRain API row format (comma-separated, observed):
-    #   fields[0]  station / gage / location ID          e.g. "52"
-    #   fields[1]  sensor / parameter ID                 e.g. "5"
-    #   fields[2]  API report / generation time          e.g. "2026-03-29 23:13:46"
-    #   fields[3]  observation timestamp                 e.g. "2026-01-02 00:19:56"
-    #   fields[4]  measured value                        e.g. "0.00000000"
-    #   fields[5]  secondary / adjusted / accumulated    e.g. "0.00000000"
-    #   fields[6]  status / quality code                 e.g. "AN"
+    field_offset = 3 if site_id is not None else 0
     times: List[datetime] = []
     values: List[float] = []
     for row in root.iter(data_tag):
         fields = row.text.strip().split(",")
         try:
-            date_time = datetime.strptime(fields[3], __url_date_format)
+            date_time = datetime.strptime(fields[3 + field_offset], __url_date_format)
         except (IndexError, ValueError):
             logging.debug("Skipping malformed row: %r", row.text)
             continue
         try:
-            value = float(fields[4])
+            value = float(fields[4 + field_offset])
         except (IndexError, ValueError):
             value = UNDEFINED
         times.append(date_time)
@@ -318,6 +328,62 @@ def get_sensor_id(
             [str(metadata[0])],
         )
     return value
+
+
+def get_sensor_info(
+    sensor_class: int,
+    *,
+    site_id: Optional[str] = None,
+    or_site_id: Optional[str] = None,
+    timeout: float = 30.0,
+) -> Dict[str, Optional[str]]:
+    """Look up a single sensor and return its full metadata as a dict.
+
+    Unlike :func:`get_sensor_metadata`, which accepts all filters as optional
+    and returns a list of zero or more matches, this function requires both a
+    site identifier and a sensor class, guarantees exactly one result, and
+    raises :exc:`ContrailServerException` if no matching sensor is found.
+    Use :func:`get_sensor_metadata` when you need to browse or filter across
+    multiple sensors; use this function when you know exactly which sensor you
+    want and need its complete metadata record.
+
+    Parameters
+    ----------
+        sensor_class: integer
+            Sensor class to look up (e.g. 10 for rain increment).
+
+        site_id, or_site_id:
+            Provide exactly one to identify the site.
+
+        timeout: float
+            HTTP timeout in seconds.
+
+    Returns
+    -------
+        dict mapping metadata field names to values for the matched sensor
+        (e.g. ``or_sensor_id``, ``sensor_id``, ``sensor_class``, ``units``).
+
+    Raises
+    ------
+        ContrailServerException
+            If no sensor matches the given site and class.
+    """
+    _site_filter(site_id, or_site_id, required=True)
+
+    metadata = get_sensor_metadata(
+        site_id=site_id,
+        or_site_id=or_site_id,
+        sensor_class=sensor_class,
+        timeout=timeout,
+    )
+
+    if not metadata:
+        raise ContrailServerException(
+            "No sensor metadata found",
+            ["site_id=%s, or_site_id=%s, class=%s" % (site_id, or_site_id, sensor_class)],
+        )
+
+    return metadata[0]
 
 
 def get_sensor_metadata(
@@ -452,7 +518,7 @@ def _fetch_metadata_bytes(
     params = {"method": method, "system_key": CONTRAIL_SYSTEM_KEY}
     params.update(extra_params)
     url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
-    logging.info(f"metadata url = {url}")
+    logging.info(f"Metadata Method URL = {url}")
     req = urllib.request.Request(url, None, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as res:
@@ -464,7 +530,7 @@ def _fetch_metadata_bytes(
 
 
 def _build_sensor_data_url(
-    or_sensor_id: str,
+    sensor_id: str,
     site_id: Optional[str],
     or_site_id: Optional[str],
     sdate: Optional[HecTime] = None,
@@ -477,14 +543,19 @@ def _build_sensor_data_url(
         "tz": timezone,
         "system_key": CONTRAIL_SYSTEM_KEY,
         "concise": "true",
-        "or_sensor_id": or_sensor_id,
     }
     params.update(site_param)
+    if site_id is not None:
+        params["sensor_id"] = sensor_id
+    else:
+        params["or_sensor_id"] = sensor_id
     if sdate is not None:
         params["data_start"] = sdate.datetime().strftime(__url_date_format)
     if edate is not None:
         params["data_end"] = edate.datetime().strftime(__url_date_format)
-    return "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
+    url =  "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
+    logging.info(f"GetSensorData Method URL = {url}")
+    return url
 
 
 def _fetch_contrail_bytes(url: str, timeout: float = 30.0) -> bytes:
