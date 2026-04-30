@@ -152,7 +152,7 @@ def fetch_to_dss(
 
 def fetch_timeseries(
     sensor_class: int,
-    sdate: Union[str, datetime, HecTime],
+    sdate: Optional[Union[str, datetime, HecTime]] = None,
     *,
     edate: Optional[Union[str, datetime, HecTime]] = None,
     site_id: Optional[str] = None,
@@ -167,8 +167,9 @@ def fetch_timeseries(
         sensor_class: integer
             integer value representing type of sensor such as rainfall, stage, flow, soil moisture, etc.
 
-        sdate: string, datetime, or HecTime
-            start date of the data
+        sdate: string, datetime, or HecTime, optional
+            start date of the data; when None, both sdate and edate are
+            omitted from the request
 
         site_id: string, optional
             local site id of gage. Provide this OR ``or_site_id``, not both.
@@ -177,7 +178,7 @@ def fetch_timeseries(
             OneRain site id of gage. Provide this OR ``site_id``, not both.
 
         edate: string, datetime, or HecTime, optional
-            end date of the data; defaults to now
+            end date of the data; ignored when sdate is None
 
         timezone: string
             timezone of the returned data
@@ -205,18 +206,18 @@ def fetch_timeseries(
             or a server-reported error in the response.
 
     """
-    sdate_ht = HecTime(sdate)
-    edate_ht = HecTime(edate) if edate is not None else None
+    sdate_ht = HecTime(sdate) if sdate is not None else None
+    edate_ht = HecTime(edate) if sdate is not None and edate is not None else None
 
-    extra_params = dict(_site_filter(site_id, or_site_id, required=True))
-    extra_params["or_sensor_id"] = get_sensor_id(
-        sensor_class=sensor_class,
+    url = _build_sensor_data_url(
+        or_sensor_id=get_sensor_id(
+            sensor_class=sensor_class,
+            site_id=site_id,
+            or_site_id=or_site_id,
+            or_id=True,
+        ),
         site_id=site_id,
         or_site_id=or_site_id,
-        or_id=True,
-    )
-    url = _build_sensor_data_url(
-        extra_params,
         sdate=sdate_ht,
         edate=edate_ht,
         timezone=timezone,
@@ -463,23 +464,26 @@ def _fetch_metadata_bytes(
 
 
 def _build_sensor_data_url(
-    extra_params: Mapping[str, Any],
-    *,
+    or_sensor_id: str,
+    site_id: Optional[str],
+    or_site_id: Optional[str],
     sdate: Optional[HecTime] = None,
     edate: Optional[HecTime] = None,
     timezone: str = "UTC",
 ) -> str:
+    site_param = dict(_site_filter(site_id, or_site_id, required=True))
     params: Dict[str, Any] = {
         "method": "GetSensorData",
         "tz": timezone,
         "system_key": CONTRAIL_SYSTEM_KEY,
         "concise": "true",
+        "or_sensor_id": or_sensor_id,
     }
+    params.update(site_param)
     if sdate is not None:
         params["data_start"] = sdate.datetime().strftime(__url_date_format)
     if edate is not None:
         params["data_end"] = edate.datetime().strftime(__url_date_format)
-    params.update(extra_params)
     return "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
 
 
