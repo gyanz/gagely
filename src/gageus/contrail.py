@@ -192,6 +192,12 @@ def fetch_timeseries(
     -------
         (times, values) tuple. Empty lists if the response has no data rows.
 
+        Requesting with OneRain Contrail IDs (``or_site_id``) returns only
+        OneRain Contrail IDs. Requesting with aliases (``site_id``) returns
+        both OneRain Contrail IDs and Alias IDs. Requests with OneRain
+        Contrail IDs are more efficient because no extra database table joins
+        are necessary to find the data via the Alias IDs.
+
     Raises
     ------
         ContrailServerException
@@ -200,15 +206,20 @@ def fetch_timeseries(
 
     """
     sdate_ht = HecTime(sdate)
-    edate_ht = HecTime(edate if edate is not None else datetime.now())
+    edate_ht = HecTime(edate) if edate is not None else None
 
-    url = _build_contrail_url(
+    extra_params = dict(_site_filter(site_id, or_site_id, required=True))
+    extra_params["or_sensor_id"] = get_sensor_id(
         sensor_class=sensor_class,
+        site_id=site_id,
+        or_site_id=or_site_id,
+        or_id=True,
+    )
+    url = _build_sensor_data_url(
+        extra_params,
         sdate=sdate_ht,
         edate=edate_ht,
         timezone=timezone,
-        site_id=site_id,
-        or_site_id=or_site_id,
     )
     logging.info(f"contrail url = {url}")
     xml_content = _fetch_contrail_bytes(url)
@@ -346,7 +357,7 @@ def get_sensor_metadata(
     if sensor_class is not None:
         extra_params["class"] = sensor_class
 
-    xml_content = _call_contrail_api(
+    xml_content = _fetch_metadata_bytes(
         "GetSensorMetaData",
         extra_params,
         timeout=timeout,
@@ -382,7 +393,7 @@ def get_site_metadata(
     """
     extra_params: Dict[str, Any] = dict(_site_filter(site_id, or_site_id))
 
-    xml_content = _call_contrail_api(
+    xml_content = _fetch_metadata_bytes(
         "GetSiteMetaData",
         extra_params,
         timeout=timeout,
@@ -403,25 +414,6 @@ class ContrailServerException(Exception):
 
     def __str__(self):
         return "\n".join(self.msg)
-
-
-def _call_contrail_api(
-    method: str,
-    extra_params: Mapping[str, Any],
-    timeout: float = 30.0,
-) -> bytes:
-    params = {"method": method, "system_key": CONTRAIL_SYSTEM_KEY}
-    params.update(extra_params)
-    url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
-    logging.info(f"metadata url = {url}")
-    req = urllib.request.Request(url, None, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as res:
-            return res.read()
-    except (urllib.error.URLError, OSError) as exc:
-        raise ContrailServerException(
-            "Error calling Contrail method %s" % method, [str(exc)]
-        ) from exc
 
 
 def _parse_metadata_rows(
@@ -451,63 +443,44 @@ def _parse_metadata_rows(
     return rows
 
 
-def _build_contrail_url(
-    sensor_class: int,
-    sdate: HecTime,
-    edate: HecTime,
+def _fetch_metadata_bytes(
+    method: str,
+    extra_params: Mapping[str, Any],
+    timeout: float = 30.0,
+) -> bytes:
+    params = {"method": method, "system_key": CONTRAIL_SYSTEM_KEY}
+    params.update(extra_params)
+    url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
+    logging.info(f"metadata url = {url}")
+    req = urllib.request.Request(url, None, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            return res.read()
+    except (urllib.error.URLError, OSError) as exc:
+        raise ContrailServerException(
+            "Error calling Contrail method %s" % method, [str(exc)]
+        ) from exc
+
+
+def _build_sensor_data_url(
+    extra_params: Mapping[str, Any],
     *,
-    site_id: Optional[str] = None,
-    or_site_id: Optional[str] = None,
+    sdate: Optional[HecTime] = None,
+    edate: Optional[HecTime] = None,
     timezone: str = "UTC",
 ) -> str:
-    """Build a Contrail GetSensorData URL for the given site/class/window.
-
-    Two equivalent identification forms
-    -----------------------------------
-        OneRain's ``GetSensorData`` accepts:
-
-            - ``site_id`` + ``class``      (local ids; no extra lookup)
-            - ``or_site_id`` + ``or_sensor_id``  (OneRain ids; requires
-              an extra ``GetSensorMetaData`` round-trip to resolve
-              ``or_sensor_id`` from ``class``)
-
-        When the caller supplies ``site_id``, this function builds the
-        URL with ``site_id=<site_id>&class=<sensor_class>`` directly,
-        skipping the metadata lookup (1 HTTP call instead of 2). The
-        resolution path is only taken when the caller supplies
-        ``or_site_id``, because the API expects ``or_sensor_id`` rather
-        than ``class`` in the OneRain-id form.
-    """
-    _site_filter(site_id, or_site_id, required=True)
-    sdate_string = sdate.datetime().strftime(__url_date_format)
-    edate_string = edate.datetime().strftime(__url_date_format)
-
     params: Dict[str, Any] = {
         "method": "GetSensorData",
-        "data_start": sdate_string,
-        "data_end": edate_string,
         "tz": timezone,
         "system_key": CONTRAIL_SYSTEM_KEY,
         "concise": "true",
     }
-
-    if site_id is not None:
-        params["site_id"] = site_id
-        params["class"] = sensor_class
-    else:
-        params["or_site_id"] = or_site_id
-        params["or_sensor_id"] = get_sensor_id(
-            sensor_class=sensor_class,
-            or_site_id=or_site_id,
-            or_id=True,
-        )
-
-    url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
-    logging.debug(
-        "site_id=%s, or_site_id=%s, class=%s, start=%r, end=%r, tz=%s",
-        site_id, or_site_id, sensor_class, sdate, edate, timezone,
-    )
-    return url
+    if sdate is not None:
+        params["data_start"] = sdate.datetime().strftime(__url_date_format)
+    if edate is not None:
+        params["data_end"] = edate.datetime().strftime(__url_date_format)
+    params.update(extra_params)
+    return "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
 
 
 def _fetch_contrail_bytes(url: str, timeout: float = 30.0) -> bytes:
