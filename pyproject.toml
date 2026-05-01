@@ -9,6 +9,8 @@ description = "Tools for retrieving US weather, streamflow, and rainfall gage da
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "dataretrieval>=1.0",
+    "pandas>=1.5",
     "pydsstools",
 ]
 authors = [
