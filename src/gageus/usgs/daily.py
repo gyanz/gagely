@@ -71,7 +71,7 @@ _DAILY_KWARGS: Dict[str, _KwargSpec] = {
         types=(list,),
         valid_values=_DAILY_PROPERTIES,
         description="list of property names to include in the response",
-        default=["geometry", "time", "value", "approval_status"],
+        default=["time", "value", "approval_status"],
     ),
     "approval_status": _KwargSpec(
         types=(str,),
@@ -87,6 +87,7 @@ _DAILY_KWARGS: Dict[str, _KwargSpec] = {
     "skip_geometry": _KwargSpec(
         types=(bool,),
         description="bool",
+        default=True,
     ),
     "limit": _KwargSpec(
         types=(int,),
