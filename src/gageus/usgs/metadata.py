@@ -1,6 +1,6 @@
 """Site and time-series metadata from USGS waterdata API."""
 
-from typing import List, Optional, Tuple, Union
+from typing import Any, List, Optional, Tuple, Union
 
 import pandas as pd
 from dataretrieval import waterdata
@@ -17,7 +17,8 @@ def get_sites(
     huc: Optional[str] = None,
     bbox: Optional[Tuple[float, float, float, float]] = None,
     site_type: str = "stream",
-    return_metadata: bool = False,
+    skip_geometry: bool = True,
+    **kwargs: Any,
 ) -> pd.DataFrame:
     """Return site information from ``waterdata.get_monitoring_locations()``.
 
@@ -39,7 +40,11 @@ def get_sites(
         site_type: string
             Site type filter. Default ``"stream"``. Pass ``None`` to omit.
 
-        return_metadata: bool
+        skip_geometry: bool
+            When True (default) geometry is excluded from the response.
+            Pass ``False`` to include point geometry for each site.
+
+        return_metadata: bool (kwarg)
             When True return ``(DataFrame, BaseMetadata)`` instead of just
             the DataFrame.
 
@@ -55,7 +60,9 @@ def get_sites(
         ValueError
             If no filter argument is provided.
     """
-    kw = {}
+    return_metadata: bool = kwargs.pop("return_metadata", False)
+
+    kw: dict = {}
     if site_id is not None:
         kw["monitoring_location_id"] = _site_ids(site_id)
     if state is not None:
@@ -72,7 +79,7 @@ def get_sites(
             "At least one filter argument (site_id, state, huc, bbox) is required."
         )
 
-    kw["skip_geometry"] = True
+    kw["skip_geometry"] = skip_geometry
     df, md = waterdata.get_monitoring_locations(**kw)
 
     if return_metadata:
@@ -84,7 +91,8 @@ def get_timeseries_metadata(
     site_id: Union[str, List[str]],
     param: Optional[str] = None,
     *,
-    return_metadata: bool = False,
+    skip_geometry: bool = True,
+    **kwargs: Any,
 ) -> pd.DataFrame:
     """Return time-series metadata from ``waterdata.get_time_series_metadata()``.
 
@@ -97,7 +105,11 @@ def get_timeseries_metadata(
             Sensor type alias (e.g. ``"flow"``, ``"stage"``) or raw 5-digit
             parameter code. When omitted all parameters are returned.
 
-        return_metadata: bool
+        skip_geometry: bool
+            When True (default) geometry is excluded from the response.
+            Pass ``False`` to include point geometry for each time series.
+
+        return_metadata: bool (kwarg)
             When True return ``(DataFrame, BaseMetadata)`` instead of just
             the DataFrame.
 
@@ -108,9 +120,12 @@ def get_timeseries_metadata(
         ``parameter_name``, ``statistic_id``, ``unit_of_measure``,
         ``begin``, ``end``.
     """
-    kw = {"monitoring_location_id": _site_ids(site_id)}
+    return_metadata: bool = kwargs.pop("return_metadata", False)
+
+    kw: dict = {"monitoring_location_id": _site_ids(site_id)}
     if param is not None:
         kw["parameter_code"] = _param_code(param)
+    kw["skip_geometry"] = skip_geometry
 
     df, md = waterdata.get_time_series_metadata(**kw)
 
