@@ -57,7 +57,6 @@ _DAILY_BLOCKED: FrozenSet[str] = frozenset({
     "parameter_code",
     "statistic_id",
     "time",
-    "convert_type",
 })
 
 # Valid extra kwargs callers may pass; validated before forwarding to waterdata
@@ -130,6 +129,12 @@ _DAILY_KWARGS: Dict[str, _KwargSpec] = {
         types=(str,),
         description="CQL2 filter expression string",
     ),
+    "convert_type": _KwargSpec(
+        types=(bool,),
+        description="bool — when False all columns are returned as raw strings; "
+                    "must be True (default) for DSS writes",
+        default=True,
+    ),
 }
 
 # Fixed properties requested by to_dss functions — exactly what _write_df_to_dss needs
@@ -175,7 +180,7 @@ def get_daily(
         **kwargs
             Optional arguments forwarded to ``waterdata.get_daily()``.
             Blocked (wrapper-controlled): ``monitoring_location_id``,
-            ``parameter_code``, ``statistic_id``, ``time``, ``convert_type``.
+            ``parameter_code``, ``statistic_id``, ``time``.
 
             Valid extra kwargs:
 
@@ -198,6 +203,9 @@ def get_daily(
             * ``time_series_id``, ``daily_id``, ``unit_of_measure``,
               ``qualifier``, ``value``, ``last_modified`` (str | list).
             * ``filter`` (str) — CQL2 filter expression.
+            * ``convert_type`` (bool, default True) — when False, columns
+              are returned as raw strings instead of typed values. Must be
+              True if the result will be written to DSS.
 
     Returns
     -------
@@ -312,6 +320,7 @@ def get_daily_to_dss(
         edate=edate,
         statistic=statistic,
         properties=list(_DSS_DEFAULT_PROPERTIES),
+        convert_type=True,
     )
 
     if df.empty:
@@ -320,9 +329,12 @@ def get_daily_to_dss(
 
     site_names = _get_site_names(prefixed_ids)
     pathnames: List[DssPathName] = []
+    empty_sites: List[str] = []
 
+    total = len(site_map)
     with _open_dss(output) as fidout:
-        for prefixed_id, apart in site_map.items():
+        for i, (prefixed_id, apart) in enumerate(site_map.items(), start=1):
+            logging.debug("[%d/%d] Writing daily values for site %s to DSS", i, total, prefixed_id)
             pathname = _write_df_to_dss(
                 fidout=fidout,
                 df=df,
@@ -335,6 +347,11 @@ def get_daily_to_dss(
             )
             if pathname is not None:
                 pathnames.append(pathname)
+            else:
+                empty_sites.append(prefixed_id)
+
+    if empty_sites:
+        logging.warning("No data written for %d site(s): %s", len(empty_sites), empty_sites)
 
     return pathnames
 

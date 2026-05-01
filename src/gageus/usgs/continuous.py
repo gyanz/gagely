@@ -53,7 +53,6 @@ _CONTINUOUS_BLOCKED: FrozenSet[str] = frozenset({
     "parameter_code",
     "statistic_id",
     "time",
-    "convert_type",
 })
 
 _CONTINUOUS_KWARGS: Dict[str, _KwargSpec] = {
@@ -125,6 +124,12 @@ _CONTINUOUS_KWARGS: Dict[str, _KwargSpec] = {
         types=(str,),
         description="CQL2 filter expression string",
     ),
+    "convert_type": _KwargSpec(
+        types=(bool,),
+        description="bool — when False all columns are returned as raw strings; "
+                    "must be True (default) for DSS writes",
+        default=True,
+    ),
 }
 
 _DSS_DEFAULT_PROPERTIES = [
@@ -167,7 +172,7 @@ def get_continuous(
         **kwargs
             Optional arguments forwarded to ``waterdata.get_continuous()``.
             Blocked (wrapper-controlled): ``monitoring_location_id``,
-            ``parameter_code``, ``statistic_id``, ``time``, ``convert_type``.
+            ``parameter_code``, ``statistic_id``, ``time``.
 
             Valid extra kwargs:
 
@@ -187,6 +192,9 @@ def get_continuous(
             * ``time_series_id``, ``continuous_id``, ``unit_of_measure``,
               ``qualifier``, ``value``, ``last_modified`` (str | list).
             * ``filter`` (str) — CQL2 filter expression.
+            * ``convert_type`` (bool, default True) — when False, columns
+              are returned as raw strings instead of typed values. Must be
+              True if the result will be written to DSS.
 
     Returns
     -------
@@ -298,6 +306,7 @@ def get_continuous_to_dss(
         sdate=sdate,
         edate=edate,
         properties=list(_DSS_DEFAULT_PROPERTIES),
+        convert_type=True,
     )
 
     if df.empty:

@@ -321,10 +321,31 @@ def _write_df_to_dss(
         logging.warning("No data in DataFrame for site %s", site_id)
         return None
 
-    # Strip UTC timezone so pydsstools receives naive datetimes
+    if not pd.api.types.is_datetime64_any_dtype(site_df["time"]):
+        raise TypeError(
+            "DSS write requires a typed 'time' column (datetime64), got %s. "
+            "Was the data fetched with convert_type=False?"
+            % site_df["time"].dtype
+        )
+    if not pd.api.types.is_numeric_dtype(site_df["value"]):
+        raise TypeError(
+            "DSS write requires a numeric 'value' column, got %s. "
+            "Was the data fetched with convert_type=False?"
+            % site_df["value"].dtype
+        )
+
+    # pydsstools wants naive datetimes plus a tzid string
     t = site_df["time"]
-    if t.dt.tz is not None:
+    if t.dt.tz is None:
+        tzid = "UTC"
+    else:
+        offset = t.iloc[0].utcoffset()
+        total_minutes = int(offset.total_seconds() // 60)
+        sign = "+" if total_minutes >= 0 else "-"
+        hours, minutes = divmod(abs(total_minutes), 60)
+        tzid = f"UTC{sign}{hours:02d}:{minutes:02d}"
         t = t.dt.tz_localize(None)
+    # TODO: Regular time-series is assumed, which means just the first time is needed. Review this later.
     times = t.dt.to_pydatetime().tolist()
 
     values = site_df["value"].fillna(UNDEFINED).tolist()
@@ -340,13 +361,16 @@ def _write_df_to_dss(
         % (apart, bpart, _cpart(param_code), "", interval, "USGS " + _bare_id(site_id))
     )
 
+
     fidout.del_path(pathname)
     fidout.put_ts(
         pathname,
+        count = len(values),
         values=values,
-        times=times,
+        start_time=times[0],
         data_units=unit,
         data_type=_data_type(stat_code),
+        tzid=tzid,
     )
     logging.debug("wrote %d values to %s", len(values), pathname)
     return pathname
