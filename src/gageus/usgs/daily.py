@@ -187,7 +187,8 @@ def get_daily(
             * ``return_metadata`` (bool, default False) — when True return
               ``(DataFrame, BaseMetadata)`` instead of the DataFrame.
             * ``properties`` (list) — columns to include; default
-              ``["geometry", "time", "value", "approval_status"]``.
+              ``["time", "value", "approval_status"]``. Pass
+              ``properties=None`` to return all available columns.
               Valid values: ``monitoring_location_id``, ``time_series_id``,
               ``parameter_code``, ``statistic_id``, ``value``,
               ``unit_of_measure``, ``approval_status``, ``qualifier``,

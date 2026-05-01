@@ -179,7 +179,8 @@ def get_continuous(
               request fits in one chunk, return ``(DataFrame, BaseMetadata)``.
               Ignored for multi-chunk requests (metadata from last chunk only).
             * ``properties`` (list) — columns to include; default
-              ``["geometry", "time", "value", "approval_status"]``.
+              ``["time", "value", "approval_status"]``. Pass
+              ``properties=None`` to return all available columns.
             * ``approval_status`` (str | list) — ``"Approved"`` or
               ``"Provisional"``.
             * ``filter_lang`` (str) — ``"cql-text"`` or ``"cql-json"``.
