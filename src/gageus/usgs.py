@@ -29,8 +29,8 @@ class USGSRequestError(Exception):
 def fetch_timeseries(
     site_id: str,
     param: str = "flow",
-    sdate: Union[str, datetime] = "1700-01-01",
-    edate: Optional[Union[str, datetime]] = None,
+    sdate: Union[str, datetime, HecTime] = "1700-01-01",
+    edate: Optional[Union[str, datetime, HecTime]] = None,
 ) -> Tuple[List[datetime], List[float], Dict[str, Any]]:
     """Fetch USGS daily-value time-series data and return (times, values, meta).
 
@@ -43,11 +43,11 @@ def fetch_timeseries(
             Sensor type to fetch: ``"flow"`` (parameter code 00060) or
             ``"stage"`` (parameter code 00065). Default ``"flow"``.
 
-        sdate: string or datetime
+        sdate: string, datetime, or HecTime
             Start date of the data (default ``"1700-01-01"`` fetches all
             available history).
 
-        edate: string or datetime, optional
+        edate: string, datetime, or HecTime, optional
             End date of the data; defaults to today when omitted.
 
     Returns
@@ -76,12 +76,17 @@ def fetch_timeseries(
             "param must be one of %s, got %r" % (list(PARAM_ALLOWED), param)
         )
 
+    if isinstance(sdate, HecTime):
+        sdate = sdate.python_datetime.strftime("%Y-%m-%d")
+    elif isinstance(sdate, datetime):
+        sdate = sdate.strftime("%Y-%m-%d")
+
     if not edate:
         edate = datetime.now().date().strftime("%Y-%m-%d")
+    elif isinstance(edate, HecTime):
+        edate = edate.python_datetime.strftime("%Y-%m-%d")
     elif isinstance(edate, datetime):
         edate = edate.strftime("%Y-%m-%d")
-    if isinstance(sdate, datetime):
-        sdate = sdate.strftime("%Y-%m-%d")
 
     url = NWIS_BASE_URL + "?" + urlencode({
         "site": site_id,
@@ -151,8 +156,8 @@ def gage2dss(
     output: Union[str, HecDss.Open],
     site: Union[str, int, List, Dict],
     param: str = "flow",
-    sdate: Union[str, datetime] = "1700-01-01",
-    edate: Optional[Union[str, datetime]] = None,
+    sdate: Union[str, datetime, HecTime] = "1700-01-01",
+    edate: Optional[Union[str, datetime, HecTime]] = None,
 ) -> List[DssPathName]:
     """Copy USGS daily-value flow or stage time-series data to a DSS file.
 
@@ -169,11 +174,11 @@ def gage2dss(
             Sensor type to fetch: ``"flow"`` (parameter code 00060) or
             ``"stage"`` (parameter code 00065). Default ``"flow"``.
 
-        sdate: string or datetime
+        sdate: string, datetime, or HecTime
             Start date of the data (default ``"1700-01-01"`` fetches all
             available history).
 
-        edate: string or datetime, optional
+        edate: string, datetime, or HecTime, optional
             End date of the data; defaults to today when omitted.
 
     Returns
