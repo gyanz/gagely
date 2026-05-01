@@ -9,9 +9,19 @@ from urllib.parse import urlencode
 from xml.etree import ElementTree
 import xml.etree.ElementTree as etree
 from pydsstools.heclib.dss import HecDss
-from pydsstools.core import HecTime
+from pydsstools.core import HecTime, DssPathName
 
-__all__ = ["fetch_to_dss", "fetch_timeseries"]
+__all__ = [
+    "fetch_to_dss",
+    "fetch_timeseries",
+    "get_site_metadata",
+    "get_sensor_metadata",
+    "ContrailServerException",
+    "ContrailHttpError",
+    "ContrailResponseError",
+    "NoSensorMetadata",
+    "MissingMetadataField",
+]
 
 headers = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/55.0.2883.87 Safari/537.36",
@@ -53,64 +63,85 @@ def fetch_to_dss(
     site_id: Optional[str] = None,
     or_site_id: Optional[str] = None,
     timezone: str = "UTC",
-    apart: str = "",
-    bpart: str = "",
-    dpart: str = "",
+    apart: Optional[str] = None,
+    bpart: Optional[str] = None,
+    cpart: Optional[str] = None,
+    dpart: Optional[str] = None,
+    epart: Optional[str] = None,
+    fpart: Optional[str] = None,
     data_tag: str = __response_data_tag,
     error_tag: str = __response_error_tag,
-) -> None:
-    """Copy irregular time-series data from Contrail Data Exchange to dss file
+) -> "DssPathName":
+    """Copy irregular time-series data from Contrail Data Exchange to a DSS file.
 
-    Parameter
-    ---------
+    Parameters
+    ----------
         output: string or HecDss.Open object
-            destination dss file path or object
+            Destination DSS file path or an already-open HecDss object.
 
         sensor_class: integer
-            integer value representing type of sensor such as rainfall, stage, flow, soil moisture, etc.
+            Integer value representing the type of sensor (e.g. 10 = rain
+            increment, 20 = stage, 25 = flow). See ``CONTRAIL_SENSOR_CLASSES``.
 
         sdate: string, datetime, or HecTime
-            start date of the data
+            Start date of the data.
 
         site_id: string, optional
-            local site id of gage. Provide this OR ``or_site_id``, not both.
+            Local site id of gage. Provide this OR ``or_site_id``, not both.
 
         or_site_id: string, optional
             OneRain site id of gage. Provide this OR ``site_id``, not both.
 
         edate: string, datetime, or HecTime, optional
-            end date of the data; defaults to today
+            End date of the data; defaults to current time when omitted.
 
-        apart, bpart, dpart: string, optional
-            DSS pathname parts
+        apart, bpart, cpart, dpart, epart, fpart: string, optional
+            DSS pathname parts. Defaults: apart = site location name,
+            bpart = site id, cpart = sensor type name, epart = ``IR-MONTH``,
+            fpart = ``Contrail Data``.
 
         timezone: string
-            timezone of the requested data
+            Timezone of the requested data (default ``UTC``).
 
         data_tag, error_tag: string
-            XML tags for data rows and server-side errors
+            XML tags for data rows and server-side errors.
 
     Returns
     -------
-        None
+        DssPathName written to, or ``None`` if no data was retrieved.
 
     Usage
     -----
-        >>> from pydsstools.utils import set_systemkey, fetch_to_dss
-        >>> set_systemkey('Valid System Key obtained from OneRain')
-        >>> fetch_to_dss(output='dss_out.dss',or_site_id=200,sensor_class=10,sdate='2000-01-01')
+        >>> contrail.configure_contrail(url='https://contrail.example.com', system_key='<key>')
+        >>> contrail.fetch_to_dss('output.dss', sensor_class=10, sdate='2024-01-01', or_site_id='200')
 
     """
 
-    _site_filter(site_id, or_site_id, required=True)
+    sensor_class = int(sensor_class)
+    site_param = _site_filter(site_id, or_site_id, required=True)
 
-    cpart = " ".join(CONTRAIL_SENSOR_CLASSES[sensor_class].split()[0:-1])
-    epart = "IR-MONTH"
-    if or_site_id is not None:
-        fpart = "OneRain Site ID %s" % or_site_id
-    else:
-        fpart = "Site ID %s" % site_id
-    pathname = "/%s/%s/%s/%s/%s/%s/" % (apart, bpart, cpart, dpart, epart, fpart)
+    if apart is None:
+        apart = ""
+        site_meta = get_site_metadata(**site_param)
+        if site_meta:
+            apart = site_meta[0].get("location","")
+        if not apart:
+            logging.warning("Location information used as APART of pathname is not available") 
+    
+    if bpart is None:
+        bpart = str(list(site_param.values())[0])
+        logging.debug(f"{list(site_param.keys())[0]} is used as BPART of pathname")
+
+    if cpart is None:
+        cpart = " ".join(CONTRAIL_SENSOR_CLASSES[sensor_class].split()[0:-1])
+
+    if epart is None:
+        epart = "IR-MONTH"
+
+    if fpart is None:
+        fpart = "Contrail Data"
+
+    pathname = DssPathName("/%s/%s/%s/%s/%s/%s/" % (apart, bpart, cpart, "", epart, fpart))
 
     unit = CONTRAIL_SENSOR_CLASSES[sensor_class].split()[-1][1:-1]
     data_type = "INST"
@@ -148,6 +179,7 @@ def fetch_to_dss(
             data_type=data_type,
             tzid=timezone,
         )
+    return pathname
 
 
 def fetch_timeseries(
@@ -161,11 +193,13 @@ def fetch_timeseries(
     data_tag: str = __response_data_tag,
     error_tag: str = __response_error_tag,
 ) -> Tuple[List[datetime], List[float]]:
-    """
-    Parameter
-    ---------
+    """Fetch irregular time-series data from Contrail and return (times, values).
+
+    Parameters
+    ----------
         sensor_class: integer
-            integer value representing type of sensor such as rainfall, stage, flow, soil moisture, etc.
+            Integer value representing the type of sensor (e.g. 10 = rain
+            increment, 20 = stage, 25 = flow). See ``CONTRAIL_SENSOR_CLASSES``.
 
         sdate: string, datetime, or HecTime, optional
             start date of the data; when None, both sdate and edate are
@@ -220,6 +254,7 @@ def fetch_timeseries(
             [4] sensor_class [5] report_time    [6] obs_time     [7] value        [8] secondary    [9] status    [10] unit
 
     """
+    sensor_class = int(sensor_class)
     sdate_ht = HecTime(sdate) if sdate is not None else None
     edate_ht = HecTime(edate) if sdate is not None and edate is not None else None
 
@@ -230,7 +265,7 @@ def fetch_timeseries(
         or_site_id=or_site_id,
         or_id=or_site_id is not None,
     )
-    logging.info(f"sensor_id={sensor_id} for sensor_class={sensor_class}")
+    logging.debug(f"sensor_id={sensor_id} for sensor_class={sensor_class}")
     url = _build_sensor_data_url(
         sensor_id=sensor_id,
         site_id=site_id,
@@ -245,13 +280,13 @@ def fetch_timeseries(
     try:
         root = etree.fromstring(xml_content)
     except etree.ParseError as exc:
-        raise ContrailServerException(
+        raise ContrailResponseError(
             "Invalid XML from Contrail", [str(exc)]
         ) from exc
 
     errors = [err.text for err in root.iter(error_tag) if err.text]
     if errors:
-        raise ContrailServerException("Error with Contrail Data Retrieval", errors)
+        raise ContrailResponseError("Error with Contrail Data Retrieval", errors)
 
     field_offset = 3 if site_id is not None else 0
     times: List[datetime] = []
@@ -315,7 +350,7 @@ def get_sensor_id(
     )
 
     if not metadata:
-        raise ContrailServerException(
+        raise NoSensorMetadata(
             "No sensor metadata found",
             ["site_id=%s, or_site_id=%s, class=%s" % (site_id, or_site_id, sensor_class)],
         )
@@ -323,7 +358,7 @@ def get_sensor_id(
     field = "or_sensor_id" if or_id else "sensor_id"
     value = metadata[0].get(field)
     if not value:
-        raise ContrailServerException(
+        raise MissingMetadataField(
             "No %s in sensor metadata" % field,
             [str(metadata[0])],
         )
@@ -378,7 +413,7 @@ def get_sensor_info(
     )
 
     if not metadata:
-        raise ContrailServerException(
+        raise NoSensorMetadata(
             "No sensor metadata found",
             ["site_id=%s, or_site_id=%s, class=%s" % (site_id, or_site_id, sensor_class)],
         )
@@ -468,19 +503,72 @@ def get_site_metadata(
     return _parse_metadata_rows(xml_content, "GetSiteMetaData")
 
 
-def configure_contrail(url="",system_key=""):
+def configure_contrail(url="", system_key=""):
+    """Set the Contrail base URL and system key used by all fetch functions.
+
+    Must be called once before any data or metadata requests.
+
+    Parameters
+    ----------
+        url: string
+            Base URL of the Contrail server (e.g. ``https://contrail.example.com``).
+
+        system_key: string
+            System key issued by OneRain for authentication.
+    """
     global CONTRAIL_URL
     global CONTRAIL_SYSTEM_KEY
     CONTRAIL_URL = url 
     CONTRAIL_SYSTEM_KEY = system_key
 
 class ContrailServerException(Exception):
-    def __init__(self, value, msg):
-        self.value = value
-        self.msg = msg
+    """Base class for Contrail failures.
 
-    def __str__(self):
-        return "\n".join(self.msg)
+    Subclassed below for specific failure modes so callers can catch
+    individual cases (``except NoSensorMetadata`` to skip a gage,
+    ``except ContrailHttpError`` to abort the run, etc.) while still
+    being able to catch every Contrail failure with this base class.
+
+    Attributes
+    ----------
+    value : str
+        Short description of what went wrong.
+    msg : list[str]
+        Zero or more detail strings (request params, server errors,
+        offending XML, etc.).
+    """
+
+    def __init__(self, value, msg=None):
+        self.value = value
+        self.msg = list(msg) if msg else []
+        super().__init__(self._format())
+
+    def _format(self) -> str:
+        if not self.msg:
+            return self.value
+        return "%s: %s" % (self.value, " | ".join(self.msg))
+
+    def __str__(self) -> str:
+        return self._format()
+
+    def __repr__(self) -> str:
+        return "%s(%r, %r)" % (self.__class__.__name__, self.value, self.msg)
+
+
+class ContrailHttpError(ContrailServerException):
+    """Network / transport failure while calling a Contrail endpoint."""
+
+
+class ContrailResponseError(ContrailServerException):
+    """Contrail returned malformed XML or an ``<error>`` tag."""
+
+
+class NoSensorMetadata(ContrailServerException):
+    """No sensor metadata matched the given site / sensor_class filter."""
+
+
+class MissingMetadataField(ContrailServerException):
+    """A required field is absent from a sensor metadata record."""
 
 
 def _parse_metadata_rows(
@@ -490,13 +578,13 @@ def _parse_metadata_rows(
     try:
         root = etree.fromstring(xml_content)
     except etree.ParseError as exc:
-        raise ContrailServerException(
+        raise ContrailResponseError(
             "Invalid XML from Contrail method %s" % method, [str(exc)]
         ) from exc
 
     errors = [err.text for err in root.iter(__response_error_tag) if err.text]
     if errors:
-        raise ContrailServerException(
+        raise ContrailResponseError(
             "Error from Contrail method %s" % method, errors
         )
 
@@ -518,13 +606,13 @@ def _fetch_metadata_bytes(
     params = {"method": method, "system_key": CONTRAIL_SYSTEM_KEY}
     params.update(extra_params)
     url = "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
-    logging.info(f"Metadata Method URL = {url}")
+    logging.debug(f"Metadata Method URL = {url}")
     req = urllib.request.Request(url, None, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as res:
             return res.read()
     except (urllib.error.URLError, OSError) as exc:
-        raise ContrailServerException(
+        raise ContrailHttpError(
             "Error calling Contrail method %s" % method, [str(exc)]
         ) from exc
 
@@ -554,7 +642,7 @@ def _build_sensor_data_url(
     if edate is not None:
         params["data_end"] = edate.datetime().strftime(__url_date_format)
     url =  "%s/DataAPI?%s" % (CONTRAIL_URL, urlencode(params))
-    logging.info(f"GetSensorData Method URL = {url}")
+    logging.debug(f"GetSensorData Method URL = {url}")
     return url
 
 
@@ -564,7 +652,7 @@ def _fetch_contrail_bytes(url: str, timeout: float = 30.0) -> bytes:
         with urllib.request.urlopen(req, timeout=timeout) as res:
             return res.read()
     except (urllib.error.URLError, OSError) as exc:
-        raise ContrailServerException(
+        raise ContrailHttpError(
             "Contrail HTTP request failed", [str(exc)]
         ) from exc
 
