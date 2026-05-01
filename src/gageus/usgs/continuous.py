@@ -73,23 +73,9 @@ _CONTINUOUS_KWARGS: Dict[str, _KwargSpec] = {
         list_allowed=True,
         description="'Approved', 'Provisional', or a list of both; default None returns both",
     ),
-    "filter_lang": _KwargSpec(
-        types=(str,),
-        valid_values=frozenset({"cql-text", "cql-json"}),
-        description="'cql-text' or 'cql-json'",
-    ),
-    "skip_geometry": _KwargSpec(
-        types=(bool,),
-        description="bool",
-        default=True,
-    ),
     "limit": _KwargSpec(
         types=(int,),
         description="positive integer",
-    ),
-    "bbox": _KwargSpec(
-        types=(list,),
-        description="[min_lon, min_lat, max_lon, max_lat]",
     ),
     "time_series_id": _KwargSpec(
         types=(str,),
@@ -119,10 +105,6 @@ _CONTINUOUS_KWARGS: Dict[str, _KwargSpec] = {
     "last_modified": _KwargSpec(
         types=(str,),
         description="ISO datetime string",
-    ),
-    "filter": _KwargSpec(
-        types=(str,),
-        description="CQL2 filter expression string",
     ),
     "convert_type": _KwargSpec(
         types=(bool,),
@@ -185,13 +167,9 @@ def get_continuous(
             * ``approval_status`` (str | list) — ``"Approved"``,
               ``"Provisional"``, or ``["Approved", "Provisional"]``.
               Default ``None`` returns both.
-            * ``filter_lang`` (str) — ``"cql-text"`` or ``"cql-json"``.
-            * ``skip_geometry`` (bool).
             * ``limit`` (int, > 0).
-            * ``bbox`` (list of 4 floats).
             * ``time_series_id``, ``continuous_id``, ``unit_of_measure``,
               ``qualifier``, ``value``, ``last_modified`` (str | list).
-            * ``filter`` (str) — CQL2 filter expression.
             * ``convert_type`` (bool, default True) — when False, columns
               are returned as raw strings instead of typed values. Must be
               True if the result will be written to DSS.
@@ -315,9 +293,12 @@ def get_continuous_to_dss(
 
     site_names = _get_site_names(prefixed_ids)
     pathnames: List[DssPathName] = []
+    empty_sites: List[str] = []
 
+    total = len(site_map)
     with _open_dss(output) as fidout:
-        for prefixed_id, apart in site_map.items():
+        for i, (prefixed_id, apart) in enumerate(site_map.items(), start=1):
+            logging.debug("[%d/%d] Writing continuous values for site %s to DSS", i, total, prefixed_id)
             pathname = _write_df_to_dss(
                 fidout=fidout,
                 df=df,
@@ -330,5 +311,10 @@ def get_continuous_to_dss(
             )
             if pathname is not None:
                 pathnames.append(pathname)
+            else:
+                empty_sites.append(prefixed_id)
+
+    if empty_sites:
+        logging.warning("No data written for %d site(s): %s", len(empty_sites), empty_sites)
 
     return pathnames
