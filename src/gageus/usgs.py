@@ -130,7 +130,7 @@ def fetch_timeseries(
     # Infer interval from first few timestamps
     sample_dates: List[datetime] = []
     for row in ts[:10]:
-        sample_dates.append(HecTime(row["dateTime"].replace("T", " ")).python_datetime)
+        sample_dates.append(datetime.fromisoformat(row["dateTime"]))
     diffs = [
         (b - a).total_seconds() / 3600.0
         for a, b in zip(sample_dates, sample_dates[1:])
@@ -148,7 +148,7 @@ def fetch_timeseries(
         else:
             if nodata is not None and v == float(nodata):
                 v = UNDEFINED
-        times.append(HecTime(row["dateTime"].replace("T", " ")).python_datetime)
+        times.append(datetime.fromisoformat(row["dateTime"]))
         values.append(v)
 
     meta: Dict[str, Any] = {
