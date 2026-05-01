@@ -12,6 +12,8 @@ from pydsstools.heclib.dss import HecDss
 
 __all__ = [
     "fetch_to_dss",
+    "fetch_flow_to_dss",
+    "fetch_stage_to_dss",
     "fetch_timeseries",
     "fetch_flow_timeseries",
     "fetch_stage_timeseries",
@@ -283,6 +285,34 @@ def fetch_to_dss(
             logging.debug("wrote %d values to %s", len(values), pathname)
 
     return pathnames
+
+
+def fetch_flow_to_dss(
+    output: Union[str, HecDss.Open],
+    site: Union[str, int, List, Dict],
+    sdate: Union[str, datetime, HecTime] = "1700-01-01",
+    edate: Optional[Union[str, datetime, HecTime]] = None,
+) -> List[DssPathName]:
+    """Copy USGS daily streamflow (parameter 00060) to a DSS file.
+
+    Thin wrapper around :func:`fetch_to_dss` with ``param="flow"``.
+    See that function for full parameter and return documentation.
+    """
+    return fetch_to_dss(output, site, param="flow", sdate=sdate, edate=edate)
+
+
+def fetch_stage_to_dss(
+    output: Union[str, HecDss.Open],
+    site: Union[str, int, List, Dict],
+    sdate: Union[str, datetime, HecTime] = "1700-01-01",
+    edate: Optional[Union[str, datetime, HecTime]] = None,
+) -> List[DssPathName]:
+    """Copy USGS daily gage height / stage (parameter 00065) to a DSS file.
+
+    Thin wrapper around :func:`fetch_to_dss` with ``param="stage"``.
+    See that function for full parameter and return documentation.
+    """
+    return fetch_to_dss(output, site, param="stage", sdate=sdate, edate=edate)
 
 
 # Site 07383500 has nodata values at 2020-12-23
