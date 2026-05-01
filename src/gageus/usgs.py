@@ -10,7 +10,13 @@ from urllib.parse import urlencode
 from pydsstools.core import HecTime, DssPathName, UNDEFINED
 from pydsstools.heclib.dss import HecDss
 
-__all__ = ["gage2dss", "fetch_timeseries", "USGSRequestError"]
+__all__ = [
+    "gage2dss",
+    "fetch_timeseries",
+    "fetch_flow_timeseries",
+    "fetch_stage_timeseries",
+    "USGSRequestError",
+]
 
 headers = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/55.0.2883.87 Safari/537.36",
@@ -150,6 +156,32 @@ def fetch_timeseries(
         "param_desc": param_desc,
     }
     return times, values, meta
+
+
+def fetch_flow_timeseries(
+    site_id: str,
+    sdate: Union[str, datetime, HecTime] = "1700-01-01",
+    edate: Optional[Union[str, datetime, HecTime]] = None,
+) -> Tuple[List[datetime], List[float], Dict[str, Any]]:
+    """Fetch USGS daily streamflow (parameter 00060) for a single site.
+
+    Thin wrapper around :func:`fetch_timeseries` with ``param="flow"``.
+    See that function for full parameter and return documentation.
+    """
+    return fetch_timeseries(site_id, param="flow", sdate=sdate, edate=edate)
+
+
+def fetch_stage_timeseries(
+    site_id: str,
+    sdate: Union[str, datetime, HecTime] = "1700-01-01",
+    edate: Optional[Union[str, datetime, HecTime]] = None,
+) -> Tuple[List[datetime], List[float], Dict[str, Any]]:
+    """Fetch USGS daily gage height / stage (parameter 00065) for a single site.
+
+    Thin wrapper around :func:`fetch_timeseries` with ``param="stage"``.
+    See that function for full parameter and return documentation.
+    """
+    return fetch_timeseries(site_id, param="stage", sdate=sdate, edate=edate)
 
 
 def gage2dss(
