@@ -3,8 +3,9 @@
 import logging
 import os
 from contextlib import nullcontext
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple, Union
 
 import pandas as pd
 from pydsstools.core import DssPathName, HecTime, UNDEFINED
@@ -33,6 +34,112 @@ def configure_usgs(api_key: str) -> None:
         >>> configure_usgs("your_api_key_here")
     """
     os.environ[_USGS_PAT_ENV] = api_key
+
+
+# ---------------------------------------------------------------------------
+# Kwarg validation framework
+# ---------------------------------------------------------------------------
+
+@dataclass
+class _KwargSpec:
+    """Describes one optional kwarg that callers may pass to a fetch function."""
+    types: Tuple[type, ...]
+    description: str
+    valid_values: Optional[FrozenSet[Any]] = None  # None = open-ended
+    list_allowed: bool = False                     # True → str | list[str]
+    default: Any = None                            # None → not forwarded unless set
+
+
+def _validate_extra_kwargs(
+    blocked: FrozenSet[str],
+    spec: Dict[str, "_KwargSpec"],
+    kwargs: Dict[str, Any],
+) -> None:
+    """Validate *kwargs* against *spec*; raise TypeError on any violation.
+
+    Checks (in order):
+    1. Blocked args — controlled by the wrapper, must not be in kwargs.
+    2. Unknown args — not in spec and not blocked.
+    3. Type — value must be an instance of spec.types (or a list thereof
+       when list_allowed is True).
+    4. Valid values — when spec.valid_values is set, each scalar (or each
+       element of a list) must be a member of that set.
+    5. Special range rules — ``limit`` must be > 0; ``bbox`` must have
+       exactly 4 numeric elements.
+    Skips all checks for values that are None (= "not provided").
+    """
+    overlap = blocked & kwargs.keys()
+    if overlap:
+        raise TypeError(
+            "These arguments are controlled by the wrapper and cannot be "
+            "passed via kwargs: %s" % sorted(overlap)
+        )
+
+    unknown = kwargs.keys() - spec.keys() - blocked
+    if unknown:
+        raise TypeError(
+            "Unknown kwargs: %s. Valid extra kwargs are: %s"
+            % (sorted(unknown), sorted(spec))
+        )
+
+    for name, value in kwargs.items():
+        if value is None:
+            continue
+        s = spec[name]
+
+        # Type check
+        allowed_types = (list,) + s.types if s.list_allowed else s.types
+        if not isinstance(value, allowed_types):
+            raise TypeError(
+                "%r must be %s, got %s"
+                % (name, s.description, type(value).__name__)
+            )
+
+        # Enum check — applies to each element for lists
+        if s.valid_values is not None:
+            elements = value if isinstance(value, list) else [value]
+            bad = [e for e in elements if e not in s.valid_values]
+            if bad:
+                raise ValueError(
+                    "%r got invalid value(s) %s. Must be one of: %s"
+                    % (name, bad, sorted(s.valid_values))
+                )
+
+        # Special checks
+        if name == "limit" and value <= 0:
+            raise ValueError("'limit' must be a positive integer, got %d" % value)
+        if name == "bbox":
+            if len(value) != 4 or not all(isinstance(v, (int, float)) for v in value):
+                raise ValueError(
+                    "'bbox' must be a list of 4 numeric values "
+                    "[min_lon, min_lat, max_lon, max_lat], got %r" % (value,)
+                )
+
+
+def _apply_defaults(
+    spec: Dict[str, "_KwargSpec"],
+    kwargs: Dict[str, Any],
+) -> None:
+    """Inject spec defaults for any key not already present in *kwargs*."""
+    for name, s in spec.items():
+        if name not in kwargs and s.default is not None:
+            kwargs[name] = s.default
+
+
+def _prepare_waterdata_kwargs(
+    blocked: FrozenSet[str],
+    spec: Dict[str, "_KwargSpec"],
+    kwargs: Dict[str, Any],
+) -> Tuple[bool, Dict[str, Any]]:
+    """Validate, apply defaults, extract return_metadata, strip Nones.
+
+    Returns ``(return_metadata, waterdata_kwargs)``.
+    """
+    _validate_extra_kwargs(blocked, spec, kwargs)
+    _apply_defaults(spec, kwargs)
+    return_metadata: bool = kwargs.pop("return_metadata", False)
+    waterdata_kw = {k: v for k, v in kwargs.items() if v is not None}
+    return return_metadata, waterdata_kw
 
 
 # ---------------------------------------------------------------------------
