@@ -45,6 +45,9 @@ src/gageus/_version.py
 .idea/
 *.code-workspace
 
+# Editor / IDE backup files (e.g. *.py.tmp.<pid>.<ts>)
+*.tmp.*
+
 # OS files
 Thumbs.db
 .DS_Store
