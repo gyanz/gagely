@@ -127,13 +127,9 @@ _CONTINUOUS_KWARGS: Dict[str, _KwargSpec] = {
     ),
 }
 
-_DSS_REQUIRED_PROPERTIES = {"monitoring_location_id", "time", "value", "unit_of_measure"}
-
-
-def _ensure_dss_properties(waterdata_kw: Dict[str, Any]) -> None:
-    if "properties" in waterdata_kw:
-        props = set(waterdata_kw["properties"]) | _DSS_REQUIRED_PROPERTIES
-        waterdata_kw["properties"] = list(props)
+_DSS_DEFAULT_PROPERTIES = [
+    "monitoring_location_id", "time", "value", "unit_of_measure", "approval_status",
+]
 
 
 # ---------------------------------------------------------------------------
@@ -263,7 +259,6 @@ def get_continuous_to_dss(
     param: str = "flow",
     sdate: Optional[DateLike] = None,
     edate: Optional[DateLike] = None,
-    **kwargs: Any,
 ) -> List[DssPathName]:
     """Download continuous values and write to a DSS file.
 
@@ -288,11 +283,6 @@ def get_continuous_to_dss(
         edate: string, datetime, or HecTime, optional
             End date. Defaults to today.
 
-        **kwargs
-            Forwarded to ``get_continuous()``. ``return_metadata`` is
-            accepted but ignored. DSS-required columns are merged into
-            ``properties`` automatically.
-
     Returns
     -------
         List of DssPathName objects written, one per site with data.
@@ -302,31 +292,13 @@ def get_continuous_to_dss(
     site_map = _resolve_sites(site_id)
     prefixed_ids = list(site_map.keys())
 
-    kwargs.pop("return_metadata", None)
-    _, waterdata_kw = _prepare_waterdata_kwargs(
-        _CONTINUOUS_BLOCKED, _CONTINUOUS_KWARGS, kwargs
+    df = get_continuous(
+        prefixed_ids,
+        param=param,
+        sdate=sdate,
+        edate=edate,
+        properties=list(_DSS_DEFAULT_PROPERTIES),
     )
-    _ensure_dss_properties(waterdata_kw)
-
-    edate_s = _norm_date(edate, datetime.now().strftime("%Y-%m-%d"))
-    sdate_s = _norm_date(sdate, None)
-
-    if sdate_s is None:
-        df, _ = waterdata.get_continuous(
-            monitoring_location_id=prefixed_ids,
-            parameter_code=param_code,
-            **waterdata_kw,
-        )
-    else:
-        df = _fetch_chunked(
-            fn=waterdata.get_continuous,
-            site_ids=prefixed_ids,
-            param_code=param_code,
-            stat_code=None,
-            sdate=sdate_s,
-            edate=edate_s,
-            **waterdata_kw,
-        )
 
     if df.empty:
         logging.warning("No continuous data returned for the requested sites")

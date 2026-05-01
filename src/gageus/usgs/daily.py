@@ -132,15 +132,10 @@ _DAILY_KWARGS: Dict[str, _KwargSpec] = {
     ),
 }
 
-# Properties the to_dss functions always need regardless of caller's list
-_DSS_REQUIRED_PROPERTIES = {"monitoring_location_id", "time", "value", "unit_of_measure"}
-
-
-def _ensure_dss_properties(waterdata_kw: Dict[str, Any]) -> None:
-    """Merge DSS-required columns into the properties list if present."""
-    if "properties" in waterdata_kw:
-        props = set(waterdata_kw["properties"]) | _DSS_REQUIRED_PROPERTIES
-        waterdata_kw["properties"] = list(props)
+# Fixed properties requested by to_dss functions — exactly what _write_df_to_dss needs
+_DSS_DEFAULT_PROPERTIES = [
+    "monitoring_location_id", "time", "value", "unit_of_measure", "approval_status",
+]
 
 
 # ---------------------------------------------------------------------------
@@ -277,7 +272,6 @@ def get_daily_to_dss(
     sdate: DateLike = "1900-01-01",
     edate: Optional[DateLike] = None,
     statistic: str = "mean",
-    **kwargs: Any,
 ) -> List[DssPathName]:
     """Download daily values and write to a DSS file.
 
@@ -302,12 +296,6 @@ def get_daily_to_dss(
         statistic: string
             Daily statistic. Default ``"mean"``.
 
-        **kwargs
-            Forwarded to ``get_daily()``. ``return_metadata`` is accepted
-            but ignored (DSS functions always return pathnames). DSS-required
-            columns (``monitoring_location_id``, ``time``, ``value``,
-            ``unit_of_measure``) are merged into ``properties`` automatically.
-
     Returns
     -------
         List of DssPathName objects written, one per site with data.
@@ -317,21 +305,13 @@ def get_daily_to_dss(
     site_map = _resolve_sites(site_id)
     prefixed_ids = list(site_map.keys())
 
-    # Ensure DSS-required columns are present regardless of caller's properties
-    kwargs.pop("return_metadata", None)
-    _, waterdata_kw = _prepare_waterdata_kwargs(_DAILY_BLOCKED, _DAILY_KWARGS, kwargs)
-    _ensure_dss_properties(waterdata_kw)
-
-    sdate_s = _norm_date(sdate, "1900-01-01")
-    edate_s = _norm_date(edate, datetime.now().strftime("%Y-%m-%d"))
-    time_param = _time_param(sdate_s, edate_s)
-
-    df, _ = waterdata.get_daily(
-        monitoring_location_id=prefixed_ids,
-        parameter_code=param_code,
-        statistic_id=stat_code,
-        time=time_param,
-        **waterdata_kw,
+    df = get_daily(
+        prefixed_ids,
+        param=param,
+        sdate=sdate,
+        edate=edate,
+        statistic=statistic,
+        properties=list(_DSS_DEFAULT_PROPERTIES),
     )
 
     if df.empty:
@@ -365,16 +345,14 @@ def get_flow_to_dss(
     sdate: DateLike = "1900-01-01",
     edate: Optional[DateLike] = None,
     statistic: str = "mean",
-    **kwargs: Any,
 ) -> List[DssPathName]:
     """Download daily streamflow and write to a DSS file.
 
     Shortcut for ``get_daily_to_dss(..., param='flow')``.
-    See :func:`get_daily_to_dss` for full documentation including valid kwargs.
+    See :func:`get_daily_to_dss` for full documentation.
     """
     return get_daily_to_dss(
-        output, site_id, param="flow", sdate=sdate, edate=edate,
-        statistic=statistic, **kwargs,
+        output, site_id, param="flow", sdate=sdate, edate=edate, statistic=statistic,
     )
 
 
@@ -384,14 +362,12 @@ def get_stage_to_dss(
     sdate: DateLike = "1900-01-01",
     edate: Optional[DateLike] = None,
     statistic: str = "mean",
-    **kwargs: Any,
 ) -> List[DssPathName]:
     """Download daily gage height / stage and write to a DSS file.
 
     Shortcut for ``get_daily_to_dss(..., param='stage')``.
-    See :func:`get_daily_to_dss` for full documentation including valid kwargs.
+    See :func:`get_daily_to_dss` for full documentation.
     """
     return get_daily_to_dss(
-        output, site_id, param="stage", sdate=sdate, edate=edate,
-        statistic=statistic, **kwargs,
+        output, site_id, param="stage", sdate=sdate, edate=edate, statistic=statistic,
     )
