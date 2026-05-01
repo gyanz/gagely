@@ -124,7 +124,7 @@ def fetch_timeseries(
     site_name = ts_entry["sourceInfo"]["siteName"]
     param_desc = ts_entry["variable"]["variableDescription"].split(",")[0]
     unit = ts_entry["variable"]["unit"]["unitCode"]
-    nodata = ts_entry["variable"].get("noDataValue")
+    nodata = ts_entry["variable"].get("noDataValue",None)
     logging.debug("param_desc=%s  unit=%s  nodata=%s", param_desc, unit, nodata)
 
     # Infer interval from first few timestamps
@@ -138,15 +138,17 @@ def fetch_timeseries(
     interval = "1HOUR" if diffs and min(diffs) < 24 else "1DAY"
     logging.debug("inferred interval=%s", interval)
 
+    nodata_str = str(nodata) if nodata is not None else None
+
     times: List[datetime] = []
     values: List[float] = []
     for row in ts:
-        try:
-            v = float(row["value"])
-        except (TypeError, ValueError):
+        if nodata_str is not None and row["value"] == nodata_str:
             v = UNDEFINED
         else:
-            if nodata is not None and v == float(nodata):
+            try:
+                v = float(row["value"])
+            except (TypeError, ValueError):
                 v = UNDEFINED
         times.append(datetime.fromisoformat(row["dateTime"]))
         values.append(v)
