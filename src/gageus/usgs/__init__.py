@@ -25,7 +25,7 @@ from .continuous import (
     get_continuous_to_dss,
 )
 from .metadata import get_sites, get_timeseries_metadata
-from ._core import PARAM_CODES, STAT_CODES
+from ._core import PARAM_CODES, STAT_CODES, configure_usgs
 
 __all__ = [
     # daily
@@ -46,4 +46,6 @@ __all__ = [
     # reference tables
     "PARAM_CODES",
     "STAT_CODES",
+    # configuration
+    "configure_usgs",
 ]

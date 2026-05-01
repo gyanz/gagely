@@ -1,6 +1,7 @@
 """Shared helpers for the gageus.usgs package."""
 
 import logging
+import os
 from contextlib import nullcontext
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -10,6 +11,29 @@ from pydsstools.core import DssPathName, HecTime, UNDEFINED
 from pydsstools.heclib.dss import HecDss
 
 __all__: List[str] = []
+
+_USGS_PAT_ENV = "API_USGS_PAT"
+
+
+def configure_usgs(api_key: str) -> None:
+    """Set the USGS Personal Access Token used by all data requests.
+
+    Stores the key in the ``API_USGS_PAT`` environment variable, which
+    ``dataretrieval`` reads automatically on each request.
+
+    Parameters
+    ----------
+        api_key: string
+            Personal Access Token obtained from
+            https://api.waterdata.usgs.gov/
+
+    Usage
+    -----
+        >>> from gageus.usgs import configure_usgs
+        >>> configure_usgs("your_api_key_here")
+    """
+    os.environ[_USGS_PAT_ENV] = api_key
+
 
 # ---------------------------------------------------------------------------
 # Parameter and statistic code tables
