@@ -77,7 +77,7 @@ _DAILY_KWARGS: Dict[str, _KwargSpec] = {
         types=(str,),
         valid_values=frozenset({"Approved", "Provisional"}),
         list_allowed=True,
-        description="'Approved' or 'Provisional'",
+        description="'Approved', 'Provisional', or a list of both; default None returns both",
     ),
     "filter_lang": _KwargSpec(
         types=(str,),
@@ -193,8 +193,9 @@ def get_daily(
               ``parameter_code``, ``statistic_id``, ``value``,
               ``unit_of_measure``, ``approval_status``, ``qualifier``,
               ``last_modified``, ``geometry``, ``id``.
-            * ``approval_status`` (str | list) — ``"Approved"`` or
-              ``"Provisional"``.
+            * ``approval_status`` (str | list) — ``"Approved"``,
+              ``"Provisional"``, or ``["Approved", "Provisional"]``.
+              Default ``None`` returns both.
             * ``filter_lang`` (str) — ``"cql-text"`` or ``"cql-json"``.
             * ``skip_geometry`` (bool).
             * ``limit`` (int, > 0).

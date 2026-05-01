@@ -72,7 +72,7 @@ _CONTINUOUS_KWARGS: Dict[str, _KwargSpec] = {
         types=(str,),
         valid_values=frozenset({"Approved", "Provisional"}),
         list_allowed=True,
-        description="'Approved' or 'Provisional'",
+        description="'Approved', 'Provisional', or a list of both; default None returns both",
     ),
     "filter_lang": _KwargSpec(
         types=(str,),
@@ -181,8 +181,9 @@ def get_continuous(
             * ``properties`` (list) — columns to include; default
               ``["time", "value", "approval_status"]``. Pass
               ``properties=None`` to return all available columns.
-            * ``approval_status`` (str | list) — ``"Approved"`` or
-              ``"Provisional"``.
+            * ``approval_status`` (str | list) — ``"Approved"``,
+              ``"Provisional"``, or ``["Approved", "Provisional"]``.
+              Default ``None`` returns both.
             * ``filter_lang`` (str) — ``"cql-text"`` or ``"cql-json"``.
             * ``skip_geometry`` (bool).
             * ``limit`` (int, > 0).
