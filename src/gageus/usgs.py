@@ -11,7 +11,7 @@ from pydsstools.core import HecTime, DssPathName, UNDEFINED
 from pydsstools.heclib.dss import HecDss
 
 __all__ = [
-    "gage2dss",
+    "fetch_to_dss",
     "fetch_timeseries",
     "fetch_flow_timeseries",
     "fetch_stage_timeseries",
@@ -184,7 +184,7 @@ def fetch_stage_timeseries(
     return fetch_timeseries(site_id, param="stage", sdate=sdate, edate=edate)
 
 
-def gage2dss(
+def fetch_to_dss(
     output: Union[str, HecDss.Open],
     site: Union[str, int, List, Dict],
     param: str = "flow",
@@ -227,8 +227,8 @@ def gage2dss(
 
     Usage
     -----
-        >>> gage2dss('output.dss', '08354900', 'flow', '2000-01-01')
-        >>> gage2dss('output.dss', {'Rio Grande': '08354900'}, 'flow', '2000-01-01')
+        >>> fetch_to_dss('output.dss', '08354900', 'flow', '2000-01-01')
+        >>> fetch_to_dss('output.dss', {'Rio Grande': '08354900'}, 'flow', '2000-01-01')
 
     """
     if isinstance(site, (int, str)):
@@ -291,4 +291,4 @@ if __name__ == "__main__":
         "First Site": "07383500",
         "Second Site": "12362500",
     }
-    gage2dss("dss_out.dss", usgs_gages, "flow", sdate="2020-01-01")
+    fetch_to_dss("dss_out.dss", usgs_gages, "flow", sdate="2020-01-01")
