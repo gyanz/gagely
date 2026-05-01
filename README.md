@@ -34,25 +34,41 @@ Then build/install from that tagged checkout.
 
 ## Basic Usage
 
-```python
-from gageus.usgs import gage2dss
+### USGS
 
-gage2dss(
+```python
+from gageus.usgs import configure_usgs, get_flow_to_dss
+
+configure_usgs("YOUR_USGS_API_KEY")
+get_flow_to_dss(
     output="flow.dss",
-    site="08354900",
-    param="flow",
+    site_id="08354900",
     sdate="2000-01-01",
 )
 ```
 
-```python
-from gageus.contrail import fetch_to_dss, set_systemkey
+### Contrail
 
-set_systemkey("YOUR_CONTRAIL_SYSTEM_KEY")
+```python
+from gageus.contrail import configure_contrail, fetch_to_dss
+
+configure_contrail(url="https://contrail.example.com", system_key="YOUR_KEY")
 fetch_to_dss(
     output="rainfall.dss",
-    or_site_id=200,
     sensor_class=10,
     sdate="2000-01-01",
+    or_site_id=200,
+)
+```
+
+Resolve gage names to Contrail `or_site_id` values before fetching:
+
+```python
+from gageus.contrail import get_site_metadata, validate_gages
+
+site_meta = get_site_metadata()
+gage_to_or_id = validate_gages(
+    ["Catons Chapel FD Station 2", "Pigeon Forge City Hall"],
+    site_meta,
 )
 ```

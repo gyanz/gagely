@@ -11,6 +11,8 @@ import xml.etree.ElementTree as etree
 from pydsstools.heclib.dss import HecDss
 from pydsstools.core import HecTime, DssPathName
 
+from .gage_lookup import resolve_gages, validate_gages, GageResolutionError
+
 __all__ = [
     "fetch_to_dss",
     "fetch_timeseries",
@@ -21,6 +23,9 @@ __all__ = [
     "ContrailResponseError",
     "NoSensorMetadata",
     "MissingMetadataField",
+    "resolve_gages",
+    "validate_gages",
+    "GageResolutionError",
 ]
 
 headers = {
@@ -126,8 +131,8 @@ def fetch_to_dss(
         if site_meta:
             apart = site_meta[0].get("location","")
         if not apart:
-            logging.warning("Location information used as APART of pathname is not available") 
-    
+            logging.warning("Location information used as APART of pathname is not available")
+
     if bpart is None:
         bpart = str(list(site_param.values())[0])
         logging.debug(f"{list(site_param.keys())[0]} is used as BPART of pathname")
@@ -518,7 +523,7 @@ def configure_contrail(url="", system_key=""):
     """
     global CONTRAIL_URL
     global CONTRAIL_SYSTEM_KEY
-    CONTRAIL_URL = url 
+    CONTRAIL_URL = url
     CONTRAIL_SYSTEM_KEY = system_key
 
 class ContrailServerException(Exception):
