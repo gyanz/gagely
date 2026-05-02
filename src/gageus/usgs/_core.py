@@ -340,6 +340,42 @@ def _infer_interval_epart(times: pd.Series) -> Optional[str]:
     return DssPathName.interval_to_epart(seconds)
 
 
+def _densify_site_df(
+    site_df: pd.DataFrame,
+    interval_seconds: int,
+    site_id: str,
+) -> pd.DataFrame:
+    """Reindex one site's rows onto a regular ``interval_seconds`` grid.
+
+    Bridges gaps between ``site_df["time"].min()`` and ``.max()`` by
+    inserting rows at every missing slot. The new rows carry
+    ``monitoring_location_id == site_id`` (so downstream filters still
+    match) and a forward-filled ``unit_of_measure``; ``value`` and
+    ``approval_status`` stay NaN — ``_write_df_to_dss`` stamps the value
+    with ``UNDEFINED`` on write.
+
+    The grid is bounded by the data's own extent, not the user-requested
+    sdate/edate; only internal gaps are filled, not the requested window.
+    """
+    df = site_df.sort_values("time").drop_duplicates(subset="time", keep="first")
+    target = pd.date_range(
+        start=df["time"].min(), end=df["time"].max(), freq=f"{interval_seconds}s"
+    )
+    densified = (
+        df.set_index("time").reindex(target).rename_axis("time").reset_index()
+    )
+    densified["monitoring_location_id"] = site_id
+    if "unit_of_measure" in densified.columns:
+        densified["unit_of_measure"] = densified["unit_of_measure"].ffill().bfill()
+    n_filled = len(densified) - len(df)
+    if n_filled > 0:
+        logging.debug(
+            "Site %s: filled %d / %d slots with no-data",
+            site_id, n_filled, len(densified),
+        )
+    return densified
+
+
 def _write_df_to_dss(
     fidout: "HecDss.Open",
     df: pd.DataFrame,
