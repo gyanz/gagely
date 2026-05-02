@@ -27,6 +27,8 @@ __all__ = [
     "get_continuous_flow",
     "get_continuous_stage",
     "get_continuous_to_dss",
+    "get_continuous_flow_to_dss",
+    "get_continuous_stage_to_dss",
 ]
 
 # ---------------------------------------------------------------------------
@@ -34,8 +36,6 @@ __all__ = [
 # ---------------------------------------------------------------------------
 
 _CONTINUOUS_PROPERTIES: FrozenSet[str] = frozenset({
-    "geometry",
-    "id",
     "time_series_id",
     "monitoring_location_id",
     "parameter_code",
@@ -46,6 +46,7 @@ _CONTINUOUS_PROPERTIES: FrozenSet[str] = frozenset({
     "approval_status",
     "qualifier",
     "last_modified",
+    "continuous_id",
 })
 
 _CONTINUOUS_BLOCKED: FrozenSet[str] = frozenset({
@@ -65,7 +66,7 @@ _CONTINUOUS_KWARGS: Dict[str, _KwargSpec] = {
         types=(list,),
         valid_values=_CONTINUOUS_PROPERTIES,
         description="list of property names to include in the response",
-        default=["time", "value", "approval_status"],
+        default=["monitoring_location_id", "time", "value", "approval_status"],
     ),
     "approval_status": _KwargSpec(
         types=(str,),
@@ -119,6 +120,21 @@ _DSS_DEFAULT_PROPERTIES = [
 ]
 
 
+def _infer_interval_epart(times: pd.Series) -> Optional[str]:
+    """Return the DSS E-part for the most common diff in *times*.
+
+    USGS continuous data is sampled at a fixed interval per site; we infer
+    that interval from consecutive time differences and convert seconds →
+    DSS E-part via ``DssPathName.interval_to_epart`` (e.g. 900 → ``"15MIN"``).
+    Returns ``None`` if fewer than 2 samples are available.
+    """
+    if len(times) < 2:
+        return None
+    diffs = times.sort_values().diff().dropna()
+    seconds = int(diffs.mode().iloc[0].total_seconds())
+    return DssPathName.interval_to_epart(seconds)
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -162,8 +178,8 @@ def get_continuous(
               request fits in one chunk, return ``(DataFrame, BaseMetadata)``.
               Ignored for multi-chunk requests (metadata from last chunk only).
             * ``properties`` (list) — columns to include; default
-              ``["time", "value", "approval_status"]``. Pass
-              ``properties=None`` to return all available columns.
+              ``["monitoring_location_id", "time", "value", "approval_status"]``.
+              Pass ``properties=None`` to return all available columns.
             * ``approval_status`` (str | list) — ``"Approved"``,
               ``"Provisional"``, or ``["Approved", "Provisional"]``.
               Default ``None`` returns both.
@@ -248,8 +264,10 @@ def get_continuous_to_dss(
 ) -> List[DssPathName]:
     """Download continuous values and write to a DSS file.
 
-    Data is stored as an irregular time series (E-part ``IR-MONTH``,
-    data type ``INST``).
+    The sampling interval is inferred per site from the returned ``time``
+    column (e.g. 900 s → E-part ``15MIN``); data is written as a regular
+    time series with that E-part. Sites with only one row fall back to
+    ``IR-DAY``.
 
     Parameters
     ----------
@@ -298,7 +316,15 @@ def get_continuous_to_dss(
     total = len(site_map)
     with _open_dss(output) as fidout:
         for i, (prefixed_id, apart) in enumerate(site_map.items(), start=1):
-            logging.debug("[%d/%d] Writing continuous values for site %s to DSS", i, total, prefixed_id)
+            site_times = df.loc[df["monitoring_location_id"] == prefixed_id, "time"]
+            if site_times.empty:
+                empty_sites.append(prefixed_id)
+                continue
+            interval = _infer_interval_epart(site_times) or "IR-DAY"
+            logging.debug(
+                "[%d/%d] Writing continuous values for site %s to DSS (E-part=%s)",
+                i, total, prefixed_id, interval,
+            )
             pathname = _write_df_to_dss(
                 fidout=fidout,
                 df=df,
@@ -307,7 +333,7 @@ def get_continuous_to_dss(
                 stat_code=stat_code,
                 apart=apart,
                 site_name=site_names.get(prefixed_id, ""),
-                interval="IR-MONTH",
+                interval=interval,
             )
             if pathname is not None:
                 pathnames.append(pathname)
@@ -318,3 +344,35 @@ def get_continuous_to_dss(
         logging.warning("No data written for %d site(s): %s", len(empty_sites), empty_sites)
 
     return pathnames
+
+
+def get_continuous_flow_to_dss(
+    output: Union[str, "HecDss.Open"],
+    site_id: Union[str, int, List, Dict],
+    sdate: Optional[DateLike] = None,
+    edate: Optional[DateLike] = None,
+) -> List[DssPathName]:
+    """Download continuous streamflow and write to a DSS file.
+
+    Shortcut for ``get_continuous_to_dss(..., param='flow')``.
+    See :func:`get_continuous_to_dss` for full documentation.
+    """
+    return get_continuous_to_dss(
+        output, site_id, param="flow", sdate=sdate, edate=edate,
+    )
+
+
+def get_continuous_stage_to_dss(
+    output: Union[str, "HecDss.Open"],
+    site_id: Union[str, int, List, Dict],
+    sdate: Optional[DateLike] = None,
+    edate: Optional[DateLike] = None,
+) -> List[DssPathName]:
+    """Download continuous gage height / stage and write to a DSS file.
+
+    Shortcut for ``get_continuous_to_dss(..., param='stage')``.
+    See :func:`get_continuous_to_dss` for full documentation.
+    """
+    return get_continuous_to_dss(
+        output, site_id, param="stage", sdate=sdate, edate=edate,
+    )
