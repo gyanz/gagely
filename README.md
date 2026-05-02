@@ -37,17 +37,20 @@ Then build/install from that tagged checkout.
 ### USGS
 
 The USGS package wraps `dataretrieval.waterdata` and adds DSS-write
-helpers. Set the personal access token once per process, then call any
-of the data functions.
+helpers. Set the personal access token once per process, then go
+through the `daily` or `continuous` submodule:
+
+```python
+from gageus.usgs import configure_usgs, daily, continuous
+
+configure_usgs("YOUR_USGS_API_KEY")
+```
 
 **Daily values to DSS** (period-mean, written as a regular `1DAY`
 series — each row is shifted to the period-end timestamp DSS expects):
 
 ```python
-from gageus.usgs import configure_usgs, get_flow_to_dss
-
-configure_usgs("YOUR_USGS_API_KEY")
-get_flow_to_dss(
+daily.flow_to_dss(
     output="flow.dss",
     site_id="08354900",
     sdate="2000-01-01",
@@ -60,9 +63,7 @@ gage; internal time gaps are filled with the no-data sentinel
 `UNDEFINED`):
 
 ```python
-from gageus.usgs import get_continuous_to_dss
-
-get_continuous_to_dss(
+continuous.to_dss(
     output="iv.dss",
     site_id="12362500",
     param="flow",
@@ -73,19 +74,20 @@ get_continuous_to_dss(
 **Returning a DataFrame instead of writing to DSS:**
 
 ```python
-from gageus.usgs import get_flow, get_continuous_flow
-
-daily = get_flow("08354900", sdate="2020-01-01")
-iv = get_continuous_flow("12362500", sdate="2026-01-01")
+df_daily = daily.get_flow("08354900", sdate="2020-01-01")
+df_iv    = continuous.get_flow("12362500", sdate="2026-01-01")
 ```
 
 `site_id` accepts a single id, a list, or a dict mapping label → id
 (the dict keys become the DSS APART). Bare USGS ids (`"08354900"`) and
 prefixed ones (`"USGS-08354900"`) are both accepted.
 
-Other shortcuts: `get_stage` / `get_stage_to_dss`,
-`get_continuous_stage`, `get_daily` / `get_daily_to_dss` (any parameter
-+ statistic via the `param` and `statistic` args).
+Each submodule exposes the same helper set: `get_flow`, `get_stage`,
+`to_dss`, `flow_to_dss`, `stage_to_dss`, plus the canonical
+endpoint-name function (`get_daily` or `get_continuous`) for arbitrary
+parameter / statistic combinations. The endpoint-name functions are
+also re-exported at the package level: `from gageus.usgs import
+get_daily, get_continuous`.
 
 ### Contrail
 
