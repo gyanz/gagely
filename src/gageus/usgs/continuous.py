@@ -120,18 +120,42 @@ _DSS_DEFAULT_PROPERTIES = [
 ]
 
 
-def _infer_interval_epart(times: pd.Series) -> Optional[str]:
-    """Return the DSS E-part for the most common diff in *times*.
+def _infer_interval_seconds(times: pd.Series, sample_size: int = 20) -> Optional[int]:
+    """Return the sampling interval in seconds, confirmed over a head window.
 
-    USGS continuous data is sampled at a fixed interval per site; we infer
-    that interval from consecutive time differences and convert seconds →
-    DSS E-part via ``DssPathName.interval_to_epart`` (e.g. 900 → ``"15MIN"``).
+    USGS continuous data is gap-free in time, so consecutive diffs are all
+    equal. We take the first *sample_size* timestamps, compute their diffs,
+    and assert uniformity before returning the interval. This catches the
+    case where the upstream contract is violated rather than silently
+    producing a wrong E-part.
+
     Returns ``None`` if fewer than 2 samples are available.
+
+    Raises
+    ------
+    ValueError
+        If the sampled diffs are not all identical.
     """
     if len(times) < 2:
         return None
-    diffs = times.sort_values().diff().dropna()
-    seconds = int(diffs.mode().iloc[0].total_seconds())
+    head = times.iloc[:sample_size].sort_values()
+    diffs = head.diff().dropna()
+    if diffs.empty:
+        return None
+    unique = diffs.unique()
+    if len(unique) > 1:
+        raise ValueError(
+            "Non-uniform interval in first %d samples: %s"
+            % (len(head), [str(u) for u in unique])
+        )
+    return int(diffs.iloc[0].total_seconds())
+
+
+def _infer_interval_epart(times: pd.Series) -> Optional[str]:
+    """Return the DSS E-part for the inferred interval, or ``None``."""
+    seconds = _infer_interval_seconds(times)
+    if seconds is None:
+        return None
     return DssPathName.interval_to_epart(seconds)
 
 
