@@ -26,11 +26,11 @@ from ._core import (
 
 __all__ = [
     "get_continuous",
-    "get_continuous_flow",
-    "get_continuous_stage",
-    "get_continuous_to_dss",
-    "get_continuous_flow_to_dss",
-    "get_continuous_stage_to_dss",
+    "get_flow",
+    "get_stage",
+    "to_dss",
+    "flow_to_dss",
+    "stage_to_dss",
 ]
 
 # ---------------------------------------------------------------------------
@@ -214,7 +214,7 @@ def get_continuous(
     return df
 
 
-def get_continuous_flow(
+def get_flow(
     site_id: Union[str, List[str]],
     sdate: Optional[DateLike] = None,
     edate: Optional[DateLike] = None,
@@ -228,7 +228,7 @@ def get_continuous_flow(
     return get_continuous(site_id, param="flow", sdate=sdate, edate=edate, **kwargs)
 
 
-def get_continuous_stage(
+def get_stage(
     site_id: Union[str, List[str]],
     sdate: Optional[DateLike] = None,
     edate: Optional[DateLike] = None,
@@ -242,7 +242,7 @@ def get_continuous_stage(
     return get_continuous(site_id, param="stage", sdate=sdate, edate=edate, **kwargs)
 
 
-def get_continuous_to_dss(
+def to_dss(
     output: Union[str, "HecDss.Open"],
     site_id: Union[str, int, List, Dict],
     param: str = "flow",
@@ -348,7 +348,7 @@ def get_continuous_to_dss(
     return pathnames
 
 
-def get_continuous_flow_to_dss(
+def flow_to_dss(
     output: Union[str, "HecDss.Open"],
     site_id: Union[str, int, List, Dict],
     sdate: Optional[DateLike] = None,
@@ -356,15 +356,15 @@ def get_continuous_flow_to_dss(
 ) -> List[DssPathName]:
     """Download continuous streamflow and write to a DSS file.
 
-    Shortcut for ``get_continuous_to_dss(..., param='flow')``.
-    See :func:`get_continuous_to_dss` for full documentation.
+    Shortcut for ``to_dss(..., param='flow')``.
+    See :func:`to_dss` for full documentation.
     """
-    return get_continuous_to_dss(
+    return to_dss(
         output, site_id, param="flow", sdate=sdate, edate=edate,
     )
 
 
-def get_continuous_stage_to_dss(
+def stage_to_dss(
     output: Union[str, "HecDss.Open"],
     site_id: Union[str, int, List, Dict],
     sdate: Optional[DateLike] = None,
@@ -372,9 +372,9 @@ def get_continuous_stage_to_dss(
 ) -> List[DssPathName]:
     """Download continuous gage height / stage and write to a DSS file.
 
-    Shortcut for ``get_continuous_to_dss(..., param='stage')``.
-    See :func:`get_continuous_to_dss` for full documentation.
+    Shortcut for ``to_dss(..., param='stage')``.
+    See :func:`to_dss` for full documentation.
     """
-    return get_continuous_to_dss(
+    return to_dss(
         output, site_id, param="stage", sdate=sdate, edate=edate,
     )
