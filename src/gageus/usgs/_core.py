@@ -302,74 +302,41 @@ def _open_dss(output: Union[str, "HecDss.Open"]):
     return HecDss.Open(s, mode="rw")
 
 
-def _infer_interval_seconds(times: pd.Series, sample_size: int = 20) -> Optional[int]:
-    """Return the sampling interval in seconds, confirmed over a head window.
+def _infer_interval_seconds(times: pd.Series) -> Optional[int]:
+    """Return the modal sampling interval in seconds across all of *times*.
 
-    Takes the first *sample_size* timestamps and asserts that all consecutive
-    diffs are identical, then returns that diff in seconds. Returns ``None``
-    if fewer than 2 samples are available.
+    Computes consecutive diffs over the full sorted series and returns the
+    most common diff in seconds. Logs a warning if more than one unique
+    diff is found (USGS data can have gaps; the modal interval is what we
+    densify against in :func:`_densify_site_df`).
 
-    Raises
-    ------
-    ValueError
-        If the sampled diffs are not all identical.
+    Returns ``None`` if fewer than 2 samples are available.
     """
     if len(times) < 2:
         return None
-    head = times.iloc[:sample_size].sort_values()
-    diffs = head.diff().dropna()
+    diffs = times.sort_values().diff().dropna()
     if diffs.empty:
         return None
-    unique = diffs.unique()
-    if len(unique) > 1:
-        raise ValueError(
-            "Non-uniform interval in first %d samples: %s"
-            % (len(head), [str(u) for u in unique])
+    counts = diffs.value_counts()
+    modal_diff = counts.index[0]
+    modal_seconds = int(modal_diff.total_seconds())
+    if len(counts) > 1:
+        anomalies = [
+            (int(d.total_seconds()), int(c))
+            for d, c in counts.iloc[1:4].items()
+        ]
+        logging.warning(
+            "Non-uniform intervals: modal=%ds (%d/%d rows); top anomalies %s",
+            modal_seconds, int(counts.iloc[0]), int(counts.sum()), anomalies,
         )
-    return int(diffs.iloc[0].total_seconds())
-
-
-def _verify_regular_grid(times: pd.Series, interval_seconds: int) -> None:
-    """Verify *times* matches a regular grid at *interval_seconds* spacing.
-
-    Builds ``pd.date_range(min, max, freq=...)`` and compares element-wise
-    against the sorted *times*. Raises ``ValueError`` on length or value
-    mismatch. Used to confirm the assumption that USGS data has no time
-    gaps before writing as a DSS regular series.
-    """
-    sorted_times = times.sort_values().reset_index(drop=True)
-    start = sorted_times.iloc[0]
-    end = sorted_times.iloc[-1]
-    expected = pd.date_range(start=start, end=end, freq=f"{interval_seconds}s")
-
-    if len(sorted_times) != len(expected):
-        raise ValueError(
-            "Time series has %d rows; a regular %ds grid from %s to %s "
-            "would have %d slots"
-            % (len(sorted_times), interval_seconds, start, end, len(expected))
-        )
-
-    mismatches = sorted_times.values != expected.values
-    if mismatches.any():
-        first = int(mismatches.argmax())
-        raise ValueError(
-            "Time at index %d (%s) does not match expected grid value (%s)"
-            % (first, sorted_times.iloc[first], expected[first])
-        )
+    return modal_seconds
 
 
 def _infer_interval_epart(times: pd.Series) -> Optional[str]:
-    """Infer interval from *times*, verify regularity, return DSS E-part.
-
-    Combines :func:`_infer_interval_seconds` (head-window check) with
-    :func:`_verify_regular_grid` (full-series check), then maps seconds →
-    E-part via ``DssPathName.interval_to_epart`` (e.g. 900 → ``"15MIN"``).
-    Returns ``None`` when *times* has fewer than 2 samples.
-    """
+    """Return the DSS E-part for the modal interval in *times*, or ``None``."""
     seconds = _infer_interval_seconds(times)
     if seconds is None:
         return None
-    _verify_regular_grid(times, seconds)
     return DssPathName.interval_to_epart(seconds)
 
 
