@@ -11,8 +11,9 @@ from pydsstools.core import DssPathName
 from ._core import (
     DateLike,
     _KwargSpec,
+    _densify_site_df,
     _get_site_names,
-    _infer_interval_epart,
+    _infer_interval_seconds,
     _norm_date,
     _open_dss,
     _param_code,
@@ -335,18 +336,24 @@ def get_daily_to_dss(
     total = len(site_map)
     with _open_dss(output) as fidout:
         for i, (prefixed_id, apart) in enumerate(site_map.items(), start=1):
-            site_times = df.loc[df["monitoring_location_id"] == prefixed_id, "time"]
-            if site_times.empty:
+            site_df = df[df["monitoring_location_id"] == prefixed_id]
+            if site_df.empty:
                 empty_sites.append(prefixed_id)
                 continue
-            interval = _infer_interval_epart(site_times) or "1DAY"
+            interval_seconds = _infer_interval_seconds(site_df["time"])
+            if interval_seconds is None:
+                densified = site_df
+                interval = "1DAY"
+            else:
+                densified = _densify_site_df(site_df, interval_seconds, prefixed_id)
+                interval = DssPathName.interval_to_epart(interval_seconds)
             logging.debug(
                 "[%d/%d] Writing daily values for site %s to DSS (E-part=%s)",
                 i, total, prefixed_id, interval,
             )
             pathname = _write_df_to_dss(
                 fidout=fidout,
-                df=df,
+                df=densified,
                 site_id=prefixed_id,
                 param_code=param_code,
                 stat_code=stat_code,
