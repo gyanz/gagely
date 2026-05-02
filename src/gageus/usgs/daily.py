@@ -29,9 +29,9 @@ __all__ = [
     "get_daily",
     "get_flow",
     "get_stage",
-    "get_daily_to_dss",
-    "get_flow_to_dss",
-    "get_stage_to_dss",
+    "to_dss",
+    "flow_to_dss",
+    "stage_to_dss",
 ]
 
 # ---------------------------------------------------------------------------
@@ -275,7 +275,7 @@ def get_stage(
     )
 
 
-def get_daily_to_dss(
+def to_dss(
     output: Union[str, "HecDss.Open"],
     site_id: Union[str, int, List, Dict],
     param: str = "flow",
@@ -398,7 +398,7 @@ def get_daily_to_dss(
     return pathnames
 
 
-def get_flow_to_dss(
+def flow_to_dss(
     output: Union[str, "HecDss.Open"],
     site_id: Union[str, int, List, Dict],
     sdate: DateLike = "1900-01-01",
@@ -407,15 +407,15 @@ def get_flow_to_dss(
 ) -> List[DssPathName]:
     """Download daily streamflow and write to a DSS file.
 
-    Shortcut for ``get_daily_to_dss(..., param='flow')``.
-    See :func:`get_daily_to_dss` for full documentation.
+    Shortcut for ``to_dss(..., param='flow')``.
+    See :func:`to_dss` for full documentation.
     """
-    return get_daily_to_dss(
+    return to_dss(
         output, site_id, param="flow", sdate=sdate, edate=edate, statistic=statistic,
     )
 
 
-def get_stage_to_dss(
+def stage_to_dss(
     output: Union[str, "HecDss.Open"],
     site_id: Union[str, int, List, Dict],
     sdate: DateLike = "1900-01-01",
@@ -424,9 +424,9 @@ def get_stage_to_dss(
 ) -> List[DssPathName]:
     """Download daily gage height / stage and write to a DSS file.
 
-    Shortcut for ``get_daily_to_dss(..., param='stage')``.
-    See :func:`get_daily_to_dss` for full documentation.
+    Shortcut for ``to_dss(..., param='stage')``.
+    See :func:`to_dss` for full documentation.
     """
-    return get_daily_to_dss(
+    return to_dss(
         output, site_id, param="stage", sdate=sdate, edate=edate, statistic=statistic,
     )
