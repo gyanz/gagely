@@ -358,6 +358,13 @@ def _densify_site_df(
     sdate/edate; only internal gaps are filled, not the requested window.
     """
     df = site_df.sort_values("time").drop_duplicates(subset="time", keep="first")
+
+    # Fast path: every consecutive diff already matches the interval → no gaps,
+    # no reindex needed.
+    diffs = df["time"].diff().dropna()
+    if (diffs == pd.Timedelta(seconds=interval_seconds)).all():
+        return df
+
     target = pd.date_range(
         start=df["time"].min(), end=df["time"].max(), freq=f"{interval_seconds}s"
     )
@@ -446,7 +453,10 @@ def _write_df_to_dss(
         data_type=_data_type(stat_code),
         tzid=tzid,
     )
-    logging.debug("wrote %d values to %s", len(values), pathname)
+    logging.debug(
+        "wrote %d values (%s → %s) to %s",
+        len(values), times[0], times[-1], pathname,
+    )
     return pathname
 
 # ---------------------------------------------------------------------------

@@ -251,10 +251,14 @@ def get_continuous_to_dss(
 ) -> List[DssPathName]:
     """Download continuous values and write to a DSS file.
 
-    The sampling interval is inferred per site from the returned ``time``
-    column (e.g. 900 s → E-part ``15MIN``); data is written as a regular
-    time series with that E-part. Sites with only one row fall back to
-    ``IR-DAY``.
+    The sampling interval is inferred per site from the modal diff in the
+    returned ``time`` column (e.g. 900 s → E-part ``15MIN``); data is then
+    written as a regular time series at that E-part. Internal gaps in the
+    time column (sensor outages, etc.) are filled with rows whose ``value``
+    becomes the DSS no-data sentinel ``UNDEFINED`` (``-9999.0``) on write —
+    only gaps *within* the data's own min/max are filled, the requested
+    ``sdate``/``edate`` window is not padded. Sites for which no interval
+    can be inferred (e.g. a single row) are skipped and reported.
 
     Parameters
     ----------
@@ -299,6 +303,7 @@ def get_continuous_to_dss(
     site_names = _get_site_names(prefixed_ids)
     pathnames: List[DssPathName] = []
     empty_sites: List[str] = []
+    invalid_interval_sites: List[str] = []
 
     total = len(site_map)
     with _open_dss(output) as fidout:
@@ -309,11 +314,10 @@ def get_continuous_to_dss(
                 continue
             interval_seconds = _infer_interval_seconds(site_df["time"])
             if interval_seconds is None:
-                densified = site_df
-                interval = "IR-DAY"
-            else:
-                densified = _densify_site_df(site_df, interval_seconds, prefixed_id)
-                interval = DssPathName.interval_to_epart(interval_seconds)
+                invalid_interval_sites.append(prefixed_id)
+                continue
+            densified = _densify_site_df(site_df, interval_seconds, prefixed_id)
+            interval = DssPathName.interval_to_epart(interval_seconds)
             logging.debug(
                 "[%d/%d] Writing continuous values for site %s to DSS (E-part=%s)",
                 i, total, prefixed_id, interval,
@@ -335,6 +339,11 @@ def get_continuous_to_dss(
 
     if empty_sites:
         logging.warning("No data written for %d site(s): %s", len(empty_sites), empty_sites)
+    if invalid_interval_sites:
+        logging.warning(
+            "Skipped %d site(s) with no inferable interval: %s",
+            len(invalid_interval_sites), invalid_interval_sites,
+        )
 
     return pathnames
 
