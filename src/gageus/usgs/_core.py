@@ -453,7 +453,7 @@ def _write_df_to_dss(
         data_type=_data_type(stat_code),
         tzid=tzid,
     )
-    logging.debug(
+    logging.info(
         "wrote %d values (%s → %s) to %s",
         len(values), times[0], times[-1], pathname,
     )
