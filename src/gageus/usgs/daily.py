@@ -285,14 +285,17 @@ def get_daily_to_dss(
 ) -> List[DssPathName]:
     """Download daily values and write to a DSS file.
 
-    The sampling interval is inferred per site from the modal diff in the
-    returned ``time`` column (typically 86400 s → E-part ``1DAY``); data
-    is then written as a regular time series at that E-part. Internal
-    gaps in the time column are filled with rows whose ``value`` becomes
-    the DSS no-data sentinel ``UNDEFINED`` (``-9999.0``) on write — only
-    gaps *within* the data's own min/max are filled, the requested
-    ``sdate``/``edate`` window is not padded. Sites for which no interval
-    can be inferred (e.g. a single row) are skipped and reported.
+    Each row's ``time`` is shifted forward by one day before writing so
+    the calendar day represented by the value (``01JAN 00:00`` from USGS)
+    becomes the period-end stamp DSS expects (``02JAN 00:00``). The
+    inferred interval must be exactly 86400 s (1 day) — otherwise
+    ``ValueError`` is raised. Data is written as a regular time series at
+    E-part ``1DAY``. Internal gaps in the time column are filled with
+    rows whose ``value`` becomes the DSS no-data sentinel ``UNDEFINED``
+    (``-9999.0``) on write — only gaps *within* the data's own min/max
+    are filled, the requested ``sdate``/``edate`` window is not padded.
+    Sites for which no interval can be inferred (e.g. a single row) are
+    skipped and reported.
 
     Parameters
     ----------
@@ -354,7 +357,16 @@ def get_daily_to_dss(
             if interval_seconds is None:
                 invalid_interval_sites.append(prefixed_id)
                 continue
+            if interval_seconds != 86400:
+                raise ValueError(
+                    "Daily data for %s has interval %ds; expected 86400 (1 day)"
+                    % (prefixed_id, interval_seconds)
+                )
             densified = _densify_site_df(site_df, interval_seconds, prefixed_id)
+            # USGS daily values cover the calendar day; HEC-DSS PER-AVE records
+            # carry a period-end timestamp, so shift each row from 01JAN 00:00
+            # (start-of-day) to 02JAN 00:00 (end-of-day) before writing.
+            densified = densified.assign(time=densified["time"] + pd.Timedelta(days=1))
             interval = DssPathName.interval_to_epart(interval_seconds)
             logging.debug(
                 "[%d/%d] Writing daily values for site %s to DSS (E-part=%s)",
