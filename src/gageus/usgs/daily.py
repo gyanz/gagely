@@ -12,6 +12,7 @@ from ._core import (
     DateLike,
     _KwargSpec,
     _get_site_names,
+    _infer_interval_epart,
     _norm_date,
     _open_dss,
     _param_code,
@@ -334,7 +335,15 @@ def get_daily_to_dss(
     total = len(site_map)
     with _open_dss(output) as fidout:
         for i, (prefixed_id, apart) in enumerate(site_map.items(), start=1):
-            logging.debug("[%d/%d] Writing daily values for site %s to DSS", i, total, prefixed_id)
+            site_times = df.loc[df["monitoring_location_id"] == prefixed_id, "time"]
+            if site_times.empty:
+                empty_sites.append(prefixed_id)
+                continue
+            interval = _infer_interval_epart(site_times) or "1DAY"
+            logging.debug(
+                "[%d/%d] Writing daily values for site %s to DSS (E-part=%s)",
+                i, total, prefixed_id, interval,
+            )
             pathname = _write_df_to_dss(
                 fidout=fidout,
                 df=df,
@@ -343,7 +352,7 @@ def get_daily_to_dss(
                 stat_code=stat_code,
                 apart=apart,
                 site_name=site_names.get(prefixed_id, ""),
-                interval="1DAY",
+                interval=interval,
             )
             if pathname is not None:
                 pathnames.append(pathname)
