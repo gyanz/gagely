@@ -36,7 +36,7 @@ env/
 
 # Generated project files
 *.dss
-src/gageus/_version.py
+src/gagely/_version.py
 
 # Local/editor state
 .claude/

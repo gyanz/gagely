@@ -9,8 +9,10 @@ from urllib.parse import urlencode
 from xml.etree import ElementTree
 import xml.etree.ElementTree as etree
 from pydsstools.heclib.dss import HecDss
-from pydsstools.core import HecTime, DssPathName
+from pydsstools.core import HecTime, DssPathName, LocationInfo
 
+import pandas as pd
+from gagely._dss_utils import _infer_interval_seconds, _densify_timeseries, _FILL_PROFILES
 from .gage_lookup import resolve_gages, validate_gages, GageResolutionError
 
 __all__ = [
@@ -74,6 +76,10 @@ def fetch_to_dss(
     dpart: Optional[str] = None,
     epart: Optional[str] = None,
     fpart: Optional[str] = None,
+    dss_version: Optional[int] = None,
+    location: Optional[LocationInfo] = None,
+    regular: bool = False,
+    fill_profile: str = "undefined",
     data_tag: str = __response_data_tag,
     error_tag: str = __response_error_tag,
 ) -> "DssPathName":
@@ -102,8 +108,24 @@ def fetch_to_dss(
 
         apart, bpart, cpart, dpart, epart, fpart: string, optional
             DSS pathname parts. Defaults: apart = site location name,
-            bpart = site id, cpart = sensor type name, epart = ``IR-MONTH``,
-            fpart = ``Contrail Data``.
+            bpart = site id, cpart = sensor type name, epart = inferred from
+            data interval when ``regular=True``, otherwise ``IR-MONTH``,
+            fpart = ``Contrail Data``. A caller-supplied ``epart`` always wins.
+
+        regular: bool, default False
+            When ``True``, infer the modal sampling interval from the fetched
+            timestamps and use it to set ``epart`` (e.g. ``"15MIN"``),
+            overriding any caller-supplied value. Internal time gaps are filled
+            according to ``fill_profile`` and the record is written as a
+            regular time-series (``start_time`` API). Falls back to
+            ``IR-MONTH`` with a warning when the interval cannot be inferred
+            (fewer than 2 samples).
+
+        fill_profile: str, default ``"undefined"``
+            How gap slots are filled when ``regular=True``. One of
+            ``"undefined"`` (stamp UNDEFINED / -9999.0), ``"ffill"``
+            (forward-fill), ``"bfill"`` (backward-fill), or
+            ``"interpolate"`` (linear). Ignored when ``regular=False``.
 
         timezone: string
             Timezone of the requested data (default ``UTC``).
@@ -140,18 +162,15 @@ def fetch_to_dss(
     if cpart is None:
         cpart = " ".join(CONTRAIL_SENSOR_CLASSES[sensor_class].split()[0:-1])
 
-    if epart is None:
-        epart = "IR-MONTH"
-
     if fpart is None:
         fpart = "Contrail Data"
 
-    pathname = DssPathName("/%s/%s/%s/%s/%s/%s/" % (apart, bpart, cpart, "", epart, fpart))
+    unit = (CONTRAIL_SENSOR_CLASSES[sensor_class].split()[-1][1:-1]).upper()
 
-    unit = CONTRAIL_SENSOR_CLASSES[sensor_class].split()[-1][1:-1]
-    data_type = "INST"
-    if sensor_class == 11:
+    if sensor_class in (10, 11):
         data_type = "PER-CUM"
+    else:
+        data_type = "INST-VAL"
 
     times, values = fetch_timeseries(
         sensor_class=sensor_class,
@@ -167,23 +186,55 @@ def fetch_to_dss(
         logging.warning("Empty data retrieved from Contrail")
         return
 
+    times = [t.replace(second=0) for t in times]
+
+    if fill_profile not in _FILL_PROFILES:
+        raise ValueError(f"fill_profile must be one of {_FILL_PROFILES!r}, got {fill_profile!r}")
+
+    if regular:
+        interval_seconds = _infer_interval_seconds(pd.Series(times))
+        if interval_seconds is None:
+            logging.warning(
+                "Could not infer regular interval (too few samples); "
+                "falling back to IR-MONTH"
+            )
+        else:
+            epart = DssPathName.interval_to_epart(interval_seconds)
+            times, values = _densify_timeseries(times, values, interval_seconds, fill_profile)
+    if epart is None:
+        epart = "IR-MONTH"
+
+    pathname = DssPathName("/%s/%s/%s/%s/%s/%s/" % (apart, bpart, cpart, "", epart, fpart))
+
     if isinstance(output, HecDss.Open):
         ctx = nullcontext(output)
     else:
         if not output.lower().endswith(".dss"):
             output = output + ".dss"
-        ctx = HecDss.Open(output, mode="rw")
+        ctx = HecDss.Open(output, mode="rw", version=dss_version)
 
     with ctx as fidout:
         fidout.del_path(pathname)
-        fidout.put_ts(
-            pathname,
-            values=values,
-            times=times,
-            data_units=unit,
-            data_type=data_type,
-            tzid=timezone,
-        )
+        if regular and epart != "IR-MONTH":
+            fidout.put_ts(
+                pathname,
+                location,
+                values=values,
+                start_time=times[0],
+                data_units=unit,
+                data_type=data_type,
+                tzid=timezone,
+            )
+        else:
+            fidout.put_ts(
+                pathname,
+                location,
+                values=values,
+                times=times,
+                data_units=unit,
+                data_type=data_type,
+                tzid=timezone,
+            )
     return pathname
 
 

@@ -1,4 +1,4 @@
-"""Shared helpers for the gageus.usgs package."""
+"""Shared helpers for the gagely.usgs package."""
 
 import logging
 import os
@@ -10,6 +10,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Tuple, Union
 import pandas as pd
 from pydsstools.core import DssPathName, HecTime, UNDEFINED
 from pydsstools.heclib.dss import HecDss
+
 
 __all__: List[str] = []
 
@@ -30,7 +31,7 @@ def configure_usgs(api_key: str) -> None:
 
     Usage
     -----
-        >>> from gageus.usgs import configure_usgs
+        >>> from gagely.usgs import configure_usgs
         >>> configure_usgs("your_api_key_here")
     """
     os.environ[_USGS_PAT_ENV] = api_key
@@ -300,44 +301,6 @@ def _open_dss(output: Union[str, "HecDss.Open"]):
     if not s.lower().endswith(".dss"):
         s += ".dss"
     return HecDss.Open(s, mode="rw")
-
-
-def _infer_interval_seconds(times: pd.Series) -> Optional[int]:
-    """Return the modal sampling interval in seconds across all of *times*.
-
-    Computes consecutive diffs over the full sorted series and returns the
-    most common diff in seconds. Logs a warning if more than one unique
-    diff is found (USGS data can have gaps; the modal interval is what we
-    densify against in :func:`_densify_site_df`).
-
-    Returns ``None`` if fewer than 2 samples are available.
-    """
-    if len(times) < 2:
-        return None
-    diffs = times.sort_values().diff().dropna()
-    if diffs.empty:
-        return None
-    counts = diffs.value_counts()
-    modal_diff = counts.index[0]
-    modal_seconds = int(modal_diff.total_seconds())
-    if len(counts) > 1:
-        anomalies = [
-            (int(d.total_seconds()), int(c))
-            for d, c in counts.iloc[1:4].items()
-        ]
-        logging.warning(
-            "Non-uniform intervals: modal=%ds (%d/%d rows); top anomalies %s",
-            modal_seconds, int(counts.iloc[0]), int(counts.sum()), anomalies,
-        )
-    return modal_seconds
-
-
-def _infer_interval_epart(times: pd.Series) -> Optional[str]:
-    """Return the DSS E-part for the modal interval in *times*, or ``None``."""
-    seconds = _infer_interval_seconds(times)
-    if seconds is None:
-        return None
-    return DssPathName.interval_to_epart(seconds)
 
 
 def _densify_site_df(

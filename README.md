@@ -1,22 +1,22 @@
-# gage-us
+# gagely
 
-`gage-us` provides Python utilities for retrieving US weather, streamflow,
+`gagely` provides Python utilities for retrieving US weather, streamflow,
 rainfall, and related gage data from services such as Contrail and USGS, with
 helpers for writing time-series data to HEC-DSS through `pydsstools`.
 
-The Python import package is named `gageus`.
+The Python import package is named `gagely`.
 
 ## Installation
 
 Install from a local checkout:
 
-```powershell
+```console
 python -m pip install .
 ```
 
 For development:
 
-```powershell
+```console
 python -m pip install -e ".[dev]"
 ```
 
@@ -26,7 +26,7 @@ Package versions are derived from git tags with `setuptools-scm`.
 
 Use tags such as:
 
-```powershell
+```console
 git tag v0.1.0
 ```
 
@@ -41,7 +41,7 @@ helpers. Set the personal access token once per process, then go
 through the `daily` or `continuous` submodule:
 
 ```python
-from gageus.usgs import configure_usgs, daily, continuous
+from gagely.usgs import configure_usgs, daily, continuous
 
 configure_usgs("YOUR_USGS_API_KEY")
 ```
@@ -86,13 +86,13 @@ Each submodule exposes the same helper set: `get_flow`, `get_stage`,
 `to_dss`, `flow_to_dss`, `stage_to_dss`, plus the canonical
 endpoint-name function (`get_daily` or `get_continuous`) for arbitrary
 parameter / statistic combinations. The endpoint-name functions are
-also re-exported at the package level: `from gageus.usgs import
+also re-exported at the package level: `from gagely.usgs import
 get_daily, get_continuous`.
 
 ### Contrail
 
 ```python
-from gageus.contrail import configure_contrail, fetch_to_dss
+from gagely.contrail import configure_contrail, fetch_to_dss
 
 configure_contrail(url="https://contrail.example.com", system_key="YOUR_KEY")
 fetch_to_dss(
@@ -106,7 +106,7 @@ fetch_to_dss(
 Resolve gage names to Contrail `or_site_id` values before fetching:
 
 ```python
-from gageus.contrail import get_site_metadata, validate_gages
+from gagely.contrail import get_site_metadata, validate_gages
 
 site_meta = get_site_metadata()
 gage_to_or_id = validate_gages(

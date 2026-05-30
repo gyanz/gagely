@@ -4,7 +4,7 @@ except ImportError:
     try:
         from importlib.metadata import version
 
-        __version__ = version("gageus")
+        __version__ = version("gagely")
     except Exception:
         __version__ = "0.0.0"
 

@@ -8,12 +8,12 @@ import pandas as pd
 from dataretrieval import waterdata
 from pydsstools.core import DssPathName
 
+from gagely._dss_utils import _infer_interval_seconds
 from ._core import (
     DateLike,
     _KwargSpec,
     _densify_site_df,
     _get_site_names,
-    _infer_interval_seconds,
     _norm_date,
     _open_dss,
     _param_code,

@@ -2,7 +2,7 @@
 
 Supports a *validate-before-download* workflow: build the
 ``gage -> or_site_id`` mapping up front from
-:func:`gageus.contrail.get_site_metadata`, raise on missing or ambiguous
+:func:`gagely.contrail.get_site_metadata`, raise on missing or ambiguous
 entries, and only then issue Contrail data calls.
 """
 
@@ -114,7 +114,7 @@ def resolve_gages(
     gages : iterable of str
         Gage names to resolve.
     site_meta : list of dict
-        Output of :func:`gageus.contrail.get_site_metadata`. Each dict
+        Output of :func:`gagely.contrail.get_site_metadata`. Each dict
         must contain ``"location"`` and ``"or_site_id"`` keys.
     fuzzy_threshold : float, default 0.85
         Minimum ``SequenceMatcher`` ratio (0.0-1.0) for tier 3.

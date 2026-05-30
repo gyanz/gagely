@@ -6,14 +6,14 @@ Submodules ``daily`` and ``continuous`` mirror each other; their helpers
 share names (``get_flow``, ``get_stage``, ``to_dss``, ``flow_to_dss``,
 ``stage_to_dss``), so go through the submodule to disambiguate::
 
-    from gageus.usgs import daily, continuous
+    from gagely.usgs import daily, continuous
 
     daily.flow_to_dss("flow.dss", "08354900", sdate="2000-01-01")
     continuous.to_dss("iv.dss", "12362500", param="flow", sdate="2026-01-01")
 
 The endpoint-named functions are re-exported at the package level::
 
-    from gageus.usgs import get_daily, get_continuous
+    from gagely.usgs import get_daily, get_continuous
 
     df = get_daily("08354900", param="flow", sdate="2020-01-01")
 """
