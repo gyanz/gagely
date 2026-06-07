@@ -11,11 +11,12 @@ requires-python = ">=3.10"
 dependencies = [
     "dataretrieval>=1.0",
     "pandas>=1.5",
-    "pydsstools>=3.0.1",
+    "pydsstools>=3.1.0",
 ]
 authors = [
-    { name = "WEST Consultants" },
+    { name = "Gyan Basyal", email = "gyanbasyalz@gmail.com" },
 ]
+license = { file = "LICENSE" }
 keywords = [
     "contrail",
     "dss",

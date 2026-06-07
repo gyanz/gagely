@@ -27,7 +27,7 @@ Package versions are derived from git tags with `setuptools-scm`.
 Use tags such as:
 
 ```console
-git tag v0.1.0
+git tag 0.1.0
 ```
 
 Then build/install from that tagged checkout.
@@ -110,7 +110,32 @@ from gagely.contrail import get_site_metadata, validate_gages
 
 site_meta = get_site_metadata()
 gage_to_or_id = validate_gages(
-    ["Catons Chapel FD Station 2", "Pigeon Forge City Hall"],
+    ["Station 2", "City Hall"],
     site_meta,
 )
 ```
+
+**Site and sensor metadata** can also be queried directly, filtered by
+`site_id` or `or_site_id` (and, for sensors, `sensor_class`):
+
+```python
+from gagely.contrail import get_site_metadata, get_sensor_metadata
+
+# Omit site_id / or_site_id to get metadata for every site/sensor
+# accessible under the configured URL/system key.
+site_meta = get_site_metadata(or_site_id="200")
+sensor_meta = get_sensor_metadata(or_site_id="200", sensor_class=10)
+```
+
+Both return a list of dicts, one per `<row>` in the XML response (each
+dict maps child-element tag → text).
+
+## Contributing
+
+Bug reports, feature requests, and pull requests are welcome — see
+[CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. This project follows the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+`gagely` is licensed under the [MIT License](LICENSE).
